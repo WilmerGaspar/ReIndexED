@@ -1,116 +1,187 @@
 # ReIndexED
 
-**Reindexing + Electron Diffraction.** Resolving the a ≈ c indexing ambiguity in serial electron diffraction from intensities, using only the unit-cell metric.
+**Reindexing + Electron Diffraction.** ReIndexED resolves the a ≈ c indexing ambiguity in serial electron diffraction. It decides from intensities and uses only the unit-cell metric.
 
 Machine Learning for Microscopy Hackathon 3 · Challenge 1.1, *Resolving Indexing Ambiguity in Electron Diffraction Patterns* (NanoMEGAS).
 
-> **Status (Dec 16, 2026):** project scaffold. The layers below are defined as interfaces; the implementation is in progress. Numbers in [Prototype results](#prototype-results) come from a feasibility test on 4 sample frames, not from this package yet.
+```bash
+pip install -e .
+reindexed run data/frames -o aspirin.hkl --report report
+```
+
+One command takes a folder of raw TIFF frames to a SHELX HKLF 4 file plus a per-frame report. It runs in about 1 s per frame on a laptop.
 
 ## The problem
 
-Aspirin crystallises in P2₁/c with a = 11.429 Å, b = 6.597 Å, c = 11.395 Å, β = 95.750°. Because a and c differ by only 0.3 %, every reflection (h,k,l) has a near-twin
+Aspirin crystallises in P2₁/c with a = 11.429 Å, b = 6.597 Å, c = 11.395 Å, β = 95.750°. Because a and c differ by only 0.3 %, every reflection (h,k,l) has a near-twin:
 
 ```
 T : (h, k, l) → (l, −k, h)        T = [[0,0,1],[0,−1,0],[1,0,0]],   T² = I
 ```
 
-that lands almost on the same detector pixel. Up to |g| = 1 Å⁻¹ the two indexings differ by at most 0.5 px (mean 0.16 px), so **geometry alone cannot decide**. Their intensities do differ: in X-ray data the correlation between I(h,k,l) and I(l,−k,h) is only 0.36 (Pearson). ReIndexED decides the indexing frame by frame from intensity profiles, then merges and validates.
+The twin lands almost on the same detector pixel. Up to |g| = 1 Å⁻¹ the two indexings differ by at most 0.5 px, so **geometry alone cannot decide**. Their intensities do differ: in X-ray data the correlation between I(h,k,l) and I(l,−k,h) is only 0.36.
 
-**Data:** serial ED of aspirin, 664 frames (about half usable), JEOL JEM-F200 at 200 kV (λ = 0.02508 Å), precession semi-angle 1°, 512 × 512 counting detector, 0.00583 Å⁻¹/pixel.
+ReIndexED indexes every frame geometrically. It then decides per frame between the two labellings, h or T h, by comparing the frame's intensities with the merge of all other frames. Finally it merges and validates.
 
-**Output required:** an hkl list with intensities, indexed using only the unit-cell metric (no atomic positions, no space-group information), plus a runnable package with instructions.
+**Data:**
+- Serial ED of aspirin: 664 frames, about half usable.
+- JEOL JEM-F200 at 200 kV (λ = 0.02508 Å), precession semi-angle 1°.
+- 512 × 512 counting detector, 0.00583 Å⁻¹/pixel.
 
 ## Architecture
 
 ![ReIndexED data flow](docs/architecture.svg)
 
-Solid boxes were tested in the prototype on real frames; dashed boxes are planned. The green layer makes the A/B decision.
-
-| Module | Layer | What it does | Status |
-|---|---|---|---|
-| `quality.py` | Quality Gate | drops empty or saturated frames (spot count, background) | tested |
-| `index.py` | Geometric Indexing | spot pairs + TRIAD + least-squares refinement with a precession excitation penalty | tested |
-| `pseudosym.py` | Pseudo-Symmetry Detector | finds integer M with MᵀGM ≈ G from the cell metric alone, so T is derived, not hard-coded | planned |
-| `signal.py` | Signal Enhancement | integration at predicted positions, Poisson ML profile fitting, radial background, global self-calibration | planned |
-| `ambiguity.py` | Ambiguity Resolution | EM over A/B per frame against a leave-one-out merge; cosine + rank correlation | cosine tested |
-| `merge.py` | Physics-aware Merging | Lorentz/precession correction, robust per-frame scaling, dynamical-frame flags | planned |
-| `validity.py` | Validity Layer | CC½, bootstrap of each A/B decision, chance-corrected reliability flags, theta completeness | planned |
-| `agent.py` | Claude Agent | reads the quality report, re-runs weak frames, drafts the per-frame report; Valency MCP for citations | planned |
-| `cli.py` | Output | one command from frames to a SHELX HKLF 4 file + per-frame report | planned |
+| Module | Layer | What it does |
+|---|---|---|
+| `quality.py` | Quality Gate | Finds spots (median background, 6σ threshold, chip-gap mask). Refines the beam centre from Friedel pairs. Drops empty or saturated frames. |
+| `pseudosym.py` | Pseudo-Symmetry Detector | Searches all integer matrices M with entries in {−1, 0, 1} and det ±1 for MᵀG\*M ≈ G\*. The exact solutions give the lattice holohedry (2/m). The near-solutions give the ambiguity operator. **T is derived from the cell, not hard-coded**: distortion 0.0026, spots move ≤ 0.50 px. |
+| `index.py` | Geometric Indexing | Builds spot pairs and TRIAD candidate orientations, keeping one hkl per symmetry orbit for the first vector. Scores all candidates in one vectorised pass and matches the best exactly with a KD-tree. Refines orientation, beam centre and camera scale by least squares, with an excitation-error penalty matched to the 1° precession. Reports a chance-corrected score against random orientations and the nearest zone axis. |
+| `signal.py` | Signal Enhancement | Integrates at every **predicted** excited reflection, not only the detected spots. Uses a Poisson maximum-likelihood profile fit (Fisher scoring) on a radial background model. Self-calibrates the global camera scale over all frames. |
+| `ambiguity.py` | Ambiguity Resolution | Wilson-normalises the amplitudes. Assigns h or T h to every frame by hard-assignment EM against the leave-one-out merge of the other frames, with 8 random starts. Each choice gets a margin, a correlation with each labelling and a bootstrap stability. The global labelling (all h vs all T h) is set from the summed geometric χ². |
+| `merge.py` | Physics-aware Merging | Applies the Lorentz-precession correction L = g·√(1 − (g/2R₀)²). Drops reflections cut by the precession cone. Down-weights frames within 2° of a zone axis (dynamical scattering). Does Huber-robust per-frame scaling and merges with σ = max(internal, external). |
+| `validity.py` | Validity Layer | Computes CC½ by random half-splits in resolution shells, completeness, and an analytic theta-series check of the reflection list. Sets per-frame flags: weak indexing, zone axis, unstable or low-margin A/B choice, small overlap, rank disagreement. |
+| `agent.py` | Claude Agent | Claude reads the quality report through tools. It re-runs weak frames with other indexing parameters, can leave out frames with a stated reason, re-merges, and writes a review. Optional Valency MCP for literature. |
+| `cli.py`, `report.py` | Output | HKLF 4 file, `report.md`, `report.json`, `frames.csv`, `unmerged.csv` and `summary.png`. |
+| `simulate.py` | Test bench | Synthetic frames with a known answer, used for tests and `reindexed demo`. Not used by the pipeline. |
 
 ### Hardware sensitivity: same microscope, more signal
 
-`signal.py` squeezes more information out of the existing detector, without new hardware:
+`signal.py` gets more out of the existing detector without new hardware:
 
-- **Poisson ML spot fitting** matched to the electron-counting detector, so weak spots get honest σ.
-- **Integration at predicted positions** recovers reflections below the detection threshold.
-- **Global self-calibration** of beam centre, camera length (≈ 1 % scale error today) and distortion, refined over all frames.
-- **Radial background model** (diffuse scattering + direct beam) instead of a local median.
-- **Precession-aware excitation model** (1° semi-angle) for partial intensities.
-- **Acquisition feedback:** the report flags dynamical frames near zone axes and suggests settings for the next run.
+- **Integration at predicted positions** recovers 2–3× more reflections with I/σ > 3 than the spot finder: 51–109 vs 19–44 per frame on the sample frames.
+- **Poisson ML fitting** matched to the electron-counting detector gives honest σ for weak spots.
+- **Global self-calibration** of the camera length from all frames: scale 0.9985 ± 0.008 on the sample frames.
+- **Precession-aware excitation model** separates full reflections from partials cut by the 1° cone.
+- **Acquisition feedback:** the report flags frames near zone axes, where dynamical scattering is strongest.
 
-## Prototype results
+## Results
 
-Feasibility test on 4 sample frames. Cosine and Spearman compare measured intensities with X-ray intensities from a reference CIF, **used only to validate the prototype**; the method itself compares each frame with the merge of the other frames.
+### Simulated serial ED with a known answer
 
-| Frame | Spots indexed | rms (px) | Δrms A vs B (px) | Cosine A / B | Spearman A / B | Decision |
+Each frame is a random orientation of the aspirin cell, rendered with a Poisson-noise counting detector, the chip gap, a direct beam, a radial background and the 1° precession excitation band. The intensities come from a random, 2/m-symmetric structure with a resolution falloff. corr(I(h), I(T h)) is set to about 0.35, as in the X-ray data, and extra log-normal "dynamical" noise is added per reflection.
+
+The A/B accuracy below is judged against the true hkl of every reflection.
+
+| Frames | Spots per frame (median) | Dynamical noise | Indexed | A/B correct | CC½ | Completeness |
 |---|---|---|---|---|---|---|
-| …321717 | 46 / 51 | 0.98 | 0.005 | 0.71 / 0.29 | 0.08 / 0.32 | A, low confidence (methods disagree, near zone axis) |
-| …353651 | 29 / 33 | 1.01 | 0.033 | 0.41 / 0.90 | 0.62 / 0.86 | B |
-| …359687 | – | – | – | – | – | empty, rejected by Quality Gate |
-| …364783 | 22 / 26 | 1.04 | 0.031 | 0.84 / 0.69 | 0.78 / 0.40 | A |
-| …370693 | 27 / 45 | 0.73 | 0.005 | 0.40 / 0.07 | 0.72 / −0.08 | A |
+| 60 | 36 | 50 % | 60 / 60 | **98.3 %** | 0.16 | 99 % |
+| 150 | 25 | 70 % | 150 / 150 | **98.7 %** | 0.65 | 100 % |
+| 40 | 18 | 80 % | 40 / 40 | **97.5 %** (1 frame left out as unstable) | 0.36 | 94 % |
 
-Other findings that shape the design:
-
-- Indexing beats chance clearly: chance-corrected scores of 0.94 and 0.65 on two frames against random orientations.
-- Two frames share only 0–2 reflections, so each frame is compared with the merged rest (leave-one-out), not pairwise.
-- The Ramanujan theta factorisation extends exactly to monoclinic (matches brute force to 1e-16), but A and B give identical powder lines, so it is blind to the ambiguity. It is used only for completeness checks.
-- Indexing takes about 50 s per frame (≈ 9 h for 664 frames): the search must be bounded and run in parallel.
-
-## Install
+Position rms is 0.23–0.26 px and the camera scale is recovered to 0.1 %. To reproduce:
 
 ```bash
-pip install -e .
+reindexed demo --frames 150 --counts 400 --noise 0.7 --out demo
 ```
 
-Optional extras: `pip install -e ".[agent]"` for the Claude agent, `pip install -e ".[dev]"` for tests.
+The ambiguity layer alone was also tested on 300 synthetic frames with 40 reflections each. It reached 100 % consistency with independent intensities and 98.7 % when I(h) and I(T h) correlate at 0.8 with 50 % noise. In the unit tests, decisions marked stable (bootstrap ≥ 0.8) are right at least 97 % of the time.
 
-## Usage (planned interface)
+### Sample frames (5 real frames from the challenge)
+
+| Frame | Spots indexed | rms (px) | Chance-corrected | A/B choice | Overlap with other frames | Bootstrap stability |
+|---|---|---|---|---|---|---|
+| …321717 | 44 / 51 | 0.97 | 0.86 | h (low margin) | 29 | 0.73 |
+| …353651 | 27 / 33 | 0.96 | 0.81 | h | 32 | 0.96 |
+| …359687 | – | – | – | empty, dropped by the Quality Gate | – | – |
+| …364783 | 21 / 26 | 1.05 | 0.80 | left out of the merge (unstable) | 31 | 0.30 |
+| …370693 | 26 / 45 | 0.70 | 0.57 | h (small overlap) | 13 | 1.00 |
+
+- Indexing is fast and reliable: 0.1–0.5 s per frame, 81 % of spots indexed, chance-corrected score 0.81.
+- 674 observations merge into 408 unique reflections with CC½ 0.42. The (0 1 0) reflection comes out ≈ 0, consistent with the 2₁ screw axis, which the method was never told about.
+- **Four frames are far too few for the A/B decision**: each frame shares only 13–32 reflections with the others, and every A/B choice is flagged as low-margin. The decision needs the full 664-frame dataset. The simulations above show what it does once the overlap exists.
+
+## Usage
 
 ```bash
-reindexed run data/frames --cell 11.429 6.597 11.395 95.750 -o aspirin.hkl --report report/
+pip install -e .                       # numpy, scipy, tifffile
+pip install -e ".[plot,dev]"           # summary plots and tests
+pytest -q                              # 16 tests, about 3 min
 ```
+
+Main commands:
+
+```bash
+reindexed run data/frames -o aspirin.hkl --report report
+reindexed pseudosym                    # shows T found from the cell alone
+reindexed demo --out demo              # simulated data, known answer, scored
+```
+
+Options for `run`:
+- `--cell a b c beta` (or six numbers), `--wavelength`, `--calibration`, `--precession`: defaults are the challenge values.
+- `--merge-symmetry metric|friedel`, `--no-lorentz`, `--min-stability 0.6`, `--jobs N`.
+
+Outputs in `report/`:
+- `report.md`: the summary to read first.
+- `frames.csv`: per-frame indexing, A/B choice, margin, stability, flags.
+- `unmerged.csv`: every integrated reflection with its final hkl.
+- `report.json`, `summary.png`.
+
+### Claude agent
+
+```bash
+pip install -e ".[agent]"
+ant auth login                         # or set ANTHROPIC_API_KEY
+reindexed agent data/frames -o aspirin.hkl --report report
+```
+
+The pipeline runs first and is deterministic. Claude (`claude-opus-5-5`, adaptive thinking) then works through local tools:
+- `get_summary`, `list_flagged_frames` and `get_frame` to read the report;
+- `rerun_frame` to re-index with other parameters (it keeps the new result only if more spots index at no worse rms);
+- `exclude_frame` / `include_frame`;
+- `finalize_and_report` to re-merge and rewrite the outputs.
+
+Its review goes to `report/agent_review.md`, together with the list of actions it took. Server-side refusal fallbacks are on (`fallbacks="default"`).
+
+With `--valency-url URL` (or `VALENCY_MCP_URL`, plus `VALENCY_TOKEN` if needed), Claude also reaches the Valency MCP server and cites papers in the review.
+
+The agent loop is tested offline with a mock client. It has not yet been run against the live API from this repository.
+
+## Design choices
+
+- **Only the metric.** The method reads a, b, c, β and nothing else: no atomic positions, no space group. The reference CIF was used only to validate the prototype and is not in this repository.
+- **Why merge in 2/m.** The exact symmetry of the lattice metric (the holohedry) is 2/m. It is derived from the cell by `pseudosym.py`, not taken from the space group, so merging over it uses no extra information. `--merge-symmetry friedel` merges Friedel pairs only, if the organisers prefer.
+- **Leave-one-out, not pairwise.** Two frames share few reflections, so each frame is compared with the merge of all the others. Amplitudes are Wilson-normalised per resolution bin. This removes the resolution trend, which otherwise biases the comparison towards whichever labelling overlaps more.
+- **Honest uncertainty.** Every A/B choice carries a margin and a bootstrap stability. Frames with an unstable choice are left out of the merge and listed with the reason.
+
+## Limitations
+
+- Elliptical detector distortion is not modelled, only beam centre and scale.
+- Dynamical scattering is down-weighted near zone axes, not corrected.
+- Partial reflections are filtered by excitation error, not scaled.
+- The global labelling (whole dataset as h or as T h) comes from the small geometric difference summed over all frames; intensities cannot fix it. This choice is equivalent to the choice of axes, a vs c.
+
+## For the team: steps to submit
+
+1. Put the 664 frames (TIFF) in `data/frames/` (not committed).
+2. `pip install -e ".[plot,dev]" && pytest -q`
+3. `reindexed run data/frames -o aspirin.hkl --report report`, then read `report/report.md`.
+4. Optional: `reindexed agent data/frames -o aspirin.hkl --report report` (needs `ant auth login` or an API key).
+5. Add `aspirin.hkl` and the `report/` files to the release or submission. Fill in the real-data numbers in `docs/summary.md`.
+6. Record the 2-minute video with `docs/video_script.md`.
+7. Submit at tally.so/r/rD64k2 before **Thu Dec 17, 2026, 11:59 PM EST**.
+
+If the full data are not available in time, `reindexed demo` reproduces the simulated results above.
 
 ## Repository layout
 
 ```
 src/reindexed/   package, one module per layer
-docs/            architecture diagram and notes
+tests/           16 tests (pseudo-symmetry, theta, Lorentz, HKLF 4, ambiguity, end-to-end, agent)
+docs/            architecture diagram, summary draft, video script
 data/            local data only, not committed (see data/README.md)
-tests/           tests
 ```
-
-## Rules we follow
-
-- Only the unit-cell metric enters the method. No atomic positions, no space-group symmetry.
-- Reference structures are used only to validate, never inside the pipeline.
-- Everything is open source under the MIT License.
-
-## Open questions for the organisers
-
-1. May we merge with Laue 2/m symmetry, or only Friedel pairs?
-2. What is the detector exposure time per frame?
-3. Is comparing intensities across frames allowed for the indexing decision?
-4. May we reuse code from an earlier project of ours (Spectral Identifier)?
 
 ## Team
 
 - **Wilmer Gaspar Espinoza**: indexing, signal enhancement, ambiguity core.
-- **Adewunmi Olaniyi**: packaging, CLI, Claude agent + Valency, README, summary and video.
-
-Deadline: Thursday Dec 17, 2026, 11:59 PM EST (2-min video, 1–2 page summary, code).
+- **Adewunmi Olaniyi**: packaging, CLI, Claude agent + Valency, summary and video.
 
 ## Credits
 
-Cosine scoring, chance-corrected reliability flags and the Ramanujan theta module are adapted from [spectral-identifier-v1](https://github.com/WilmerGaspar/spectral-identifier-v1) (MIT License, © 2026 Wilmer Gaspar Espinoza Castillo, Adewunmi Olaniyi, Pushpender Kumar, Eugenio Bustamante).
+Ideas adapted from [spectral-identifier-v1](https://github.com/WilmerGaspar/spectral-identifier-v1) (MIT License, © 2026 Wilmer Gaspar Espinoza Castillo, Adewunmi Olaniyi, Pushpender Kumar, Eugenio Bustamante):
+- the chance-corrected reliability score;
+- cosine comparison of intensity profiles;
+- the Ramanujan theta completeness check.
+
+MIT License.
