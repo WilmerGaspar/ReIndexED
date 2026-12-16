@@ -62,6 +62,8 @@ class Session:
     stats: dict = field(default_factory=dict)
     excluded: dict = field(default_factory=dict)      # frame -> reason (set by finalize)
     manual_excluded: dict = field(default_factory=dict)   # frame -> reason (set by the agent)
+    merge_input: tuple | None = None                  # (frames, keys, Observations) of the last merge
+    feedback: dict = field(default_factory=dict)      # acquisition feedback (feedback.py)
     timings: dict = field(default_factory=dict)
 
 
@@ -169,8 +171,10 @@ def finalize(s: Session, log=print) -> None:
     frames, keys, obs = merge.collect(tables, use, s.op, s.merge_group, s.exp, p.lorentz,
                                       p.max_s_ratio, dyn, p.dyn_weight)
     if obs is None or len(frames) == 0:
-        s.merged, s.stats = None, {"note": "nothing to merge"}
+        s.merged, s.stats, s.merge_input = None, {"note": "nothing to merge"}, None
+        _feedback(s, log)
         return
+    s.merge_input = (frames, keys, obs)
     s.merged = merge.scale_and_merge(frames, keys, obs)
     gmax = float(np.nanmax(s.merged.g)) if s.merged.g.size else 1.0
     s.stats = {
@@ -186,6 +190,19 @@ def finalize(s: Session, log=print) -> None:
     log(f"merged {s.stats['n_observations']} observations from {len(frames)} frames into "
         f"{s.stats['n_unique']} unique reflections, CC1/2 {s.stats['cc_half']['cc_half']:.3f}, "
         f"completeness {s.stats['completeness']['completeness'] * 100:.1f} %")
+    _feedback(s, log)
+
+
+def _feedback(s: Session, log=print) -> None:
+    """Acquisition feedback; never allowed to stop the run."""
+    from . import feedback
+    try:
+        s.feedback = feedback.analyse(s)
+        for line in s.feedback.get("recommendations", []):
+            log("feedback: " + line)
+    except Exception as e:
+        s.feedback = {"error": f"{type(e).__name__}: {e}"}
+        log(f"feedback skipped ({type(e).__name__}: {e})")
 
 
 # ---------------------------------------------------------------- outputs
@@ -258,6 +275,7 @@ def summary(s: Session) -> dict:
                       "median_margin": float(np.median([d.margin for d in s.decisions.values()])) if s.decisions else None,
                       "median_stability": float(np.median([d.stability for d in s.decisions.values()])) if s.decisions else None},
         "merging": s.stats,
+        "acquisition_feedback": s.feedback,
         "timings_s": s.timings,
     })
 
@@ -296,8 +314,9 @@ def write_outputs(s: Session, hkl_path, report_dir) -> dict:
     from .report import markdown
     (report_dir / "report.md").write_text(markdown(summ, rows), encoding="utf-8")
     try:
-        from .report import plots
+        from .report import plots, plots_feedback
         plots(s, rows, report_dir)
+        plots_feedback(s, report_dir)
     except ImportError:
         pass                                    # matplotlib not installed: no figure
     except Exception as e:                      # a figure must never stop the run

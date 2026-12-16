@@ -46,6 +46,7 @@ class Indexing:
     zone_axis: tuple = (0, 0, 0)
     zone_angle_deg: float = np.nan
     message: str = ""
+    xy: np.ndarray = field(default_factory=lambda: np.zeros((0, 2)))   # observed spots, px
 
     def summary(self) -> dict:
         return {
@@ -212,7 +213,7 @@ def index_frame(frame: str, xy, inten, center, cell: Cell, exp: Experiment, grou
                 tol_px: float = 3.0, top: int = 24, min_indexed: int = 6) -> Indexing:
     xy = np.asarray(xy, float)
     n = len(xy)
-    res = Indexing(frame, False, center=np.asarray(center, float), n_spots=n)
+    res = Indexing(frame, False, center=np.asarray(center, float), n_spots=n, xy=xy)
     if n < min_indexed:
         res.message = "too few spots"
         return res

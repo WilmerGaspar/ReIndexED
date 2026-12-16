@@ -100,3 +100,41 @@ def test_agent_loop_with_a_fake_client(tmp_path, monkeypatch):
     results = calls[1]["messages"][2]["content"]      # user turn with the tool results
     assert results[0]["tool_use_id"] == "t1" and "frames" in results[0]["content"]
     assert "unknown frame" in results[1]["content"]
+
+
+def test_feedback_recovers_injected_instrument_errors(tmp_path):
+    """Simulated frames with known ellipticity, camera-constant error and beam jitter."""
+    from dataclasses import replace
+
+    from reindexed import feedback
+
+    nominal = Experiment()
+    simulate.dataset(tmp_path / "frames", n_frames=16, seed=31, counts=600, dyn_noise=0.4,
+                     ellipticity=0.012, ellipse_angle_deg=30, beam_jitter_px=8,
+                     exp=replace(nominal, calibration=nominal.calibration * 1.01))
+    s = pipeline.run(tmp_path / "frames", Cell(), nominal, pipeline.Params(jobs=1),
+                     tmp_path / "o.hkl", tmp_path / "rep", log=lambda m: None)
+    fb = s.feedback
+    el = fb["ellipticity"]
+    assert 0.8 < el["ellipticity_percent"] < 1.4 and abs(el["major_axis_deg"] - 30) < 5
+    assert el["rms_after_correction_px"] < el["rms_before_px"]
+    assert 0.7 < fb["calibration"]["camera_length_error_percent"] < 1.2
+    assert 4 < fb["beam_centre"]["spread_px"] < 20
+    assert fb["signal"]["usable_gain"] > 1.5 and fb["signal"]["dose_equivalent_gain_weak"] > 1.2
+    n = fb["precession"]["median_reflections_per_frame"]
+    assert all(b >= a for a, b in zip(n, n[1:]))
+    text = (tmp_path / "rep" / "report.md").read_text(encoding="utf-8")
+    assert "Acquisition feedback" in text and "elliptical" in text
+    assert (tmp_path / "rep" / "feedback.png").exists()
+    assert any("Calibration" in r for r in feedback.recommendations(fb))
+
+
+def test_profile_width_is_unbiased(tmp_path):
+    truth = simulate.dataset(tmp_path, n_frames=2, seed=8, counts=600, dyn_noise=0.0)
+    s = pipeline.new_session(Cell(), Experiment(), pipeline.Params(jobs=1))
+    widths = []
+    for p in sorted(tmp_path.glob("*.tif")):
+        r = pipeline.process_frame(p, s.cell, s.exp, s.op, s.metric_group, s.params)
+        widths.append(r.table.profile_sigma)
+    assert all(abs(w - 1.8) < 0.15 for w in widths)          # simulated spots have sigma 1.8 px
+    assert truth["frames"]

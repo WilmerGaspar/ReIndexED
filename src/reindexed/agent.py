@@ -34,8 +34,12 @@ Your job:
    already down-weighted.
 4. Call finalize_and_report once at the end if you changed anything.
 5. Reply with a concise Markdown review: what was done, key numbers (copied from tool results,
-   never invented), what you changed and why, remaining risks, and recommendations for the next
-   data collection.
+   never invented), what you changed and why, and remaining risks.
+6. End with "Advice for the microscope operator", built from `acquisition_feedback` in the
+   summary: signal and dose gain, calibration, beam position, ellipticity, zone axes, preferred
+   orientation, precession angle and frames needed. Only give advice its numbers support
+   (respect the significance and frame-count caveats), and say which numbers are not yet
+   significant.
 
 Rules: only the unit-cell metric may be used (no atomic positions, no space-group information).
 Never invent numbers. Stay within 25 tool calls."""

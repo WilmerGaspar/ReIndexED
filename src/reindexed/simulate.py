@@ -47,7 +47,8 @@ def structure(cell: Cell, group, op, gmax: float = 1.6, pair_corr: float = 0.12,
 
 def frame(R: np.ndarray, cell: Cell, exp: Experiment, intens: dict, group, rng,
           center=(250.3, 262.7), counts: float = 4000.0, background: float = 3.0,
-          profile_sigma: float = 1.8, beam: float = 2e5, dyn_noise: float = 0.15):
+          profile_sigma: float = 1.8, beam: float = 2e5, dyn_noise: float = 0.15,
+          ellipticity: float = 0.0, ellipse_angle_deg: float = 0.0):
     """One uint32 frame plus the true (x, y, hkl, I) of every excited reflection."""
     ny, nx = exp.shape
     gmax = 0.98 * min(np.hypot(*exp.shape) / 2 * exp.calibration, 2 * exp.r0)
@@ -56,7 +57,11 @@ def frame(R: np.ndarray, cell: Cell, exp: Experiment, intens: dict, group, rng,
     s, tol = excitation(g, exp)
     exc = np.abs(s) < tol
     H, g, s, tol = H[exc], g[exc], s[exc], tol[exc]
-    xy = np.asarray(center) + g[:, :2] / exp.calibration
+    # elliptical distortion of the projector system: stretch by (1 +- e/2) along/across the axis
+    t = np.radians(ellipse_angle_deg)
+    Rt = np.array([[np.cos(t), -np.sin(t)], [np.sin(t), np.cos(t)]])
+    D = Rt @ np.diag([1 + ellipticity / 2, 1 - ellipticity / 2]) @ Rt.T
+    xy = np.asarray(center) + (g[:, :2] / exp.calibration) @ D.T
     inside = (xy[:, 0] > 4) & (xy[:, 0] < nx - 5) & (xy[:, 1] > 4) & (xy[:, 1] < ny - 5)
     H, xy, s, tol = H[inside], xy[inside], s[inside], tol[inside]
     keys = pseudosym.canonical(H, group)
@@ -77,7 +82,8 @@ def frame(R: np.ndarray, cell: Cell, exp: Experiment, intens: dict, group, rng,
 
 def dataset(folder, n_frames: int = 40, cell: Cell | None = None, exp: Experiment | None = None,
             pair_corr: float = 0.12, seed: int = 0, n_empty: int = 0, counts: float = 4000.0,
-            dyn_noise: float = 0.15) -> dict:
+            dyn_noise: float = 0.15, ellipticity: float = 0.0, ellipse_angle_deg: float = 0.0,
+            beam_jitter_px: float = 0.0) -> dict:
     """Write n_frames TIFFs to folder; returns the truth (orientation and spots per frame)."""
     import tifffile
 
@@ -93,8 +99,12 @@ def dataset(folder, n_frames: int = 40, cell: Cell | None = None, exp: Experimen
     for i in range(n_frames + n_empty):
         name = f"sim{i:04d}"
         R = Rotation.random(random_state=rng.integers(1 << 31)).as_matrix()
-        img, info = frame(R, cell, exp, intens if i < n_frames else {}, group, rng,
-                          counts=counts, dyn_noise=dyn_noise)
+        c = (250.3, 262.7) + rng.normal(0, beam_jitter_px, 2) if beam_jitter_px else (250.3, 262.7)
+        img, info = frame(R, cell, exp, intens if i < n_frames else {}, group, rng, center=tuple(c),
+                          counts=counts, dyn_noise=dyn_noise, ellipticity=ellipticity,
+                          ellipse_angle_deg=ellipse_angle_deg)
+        if info is not None:
+            info["center"] = np.asarray(c, float)
         tifffile.imwrite(folder / f"{name}.tif", img)
         truth["frames"][name] = {"R": R, **info} if i < n_frames else {"R": R}
     return truth

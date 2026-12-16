@@ -12,19 +12,22 @@ Run `reindexed pseudosym`.
 
 **0:30–0:55 · The pipeline**
 Show `docs/architecture.svg`.
-> "Seven layers. Quality gate, then fast geometric indexing with a precession model. Poisson maximum-likelihood integration at every predicted reflection gives two to three times more usable reflections from the same detector. Then the key step: each frame picks the labelling whose intensities agree best with the merge of all other frames, with EM, Wilson normalisation and a bootstrap stability for every decision."
+> "Eight layers. Quality gate, then fast geometric indexing with a precession model. Poisson maximum-likelihood integration at every predicted reflection gives two to three times more usable reflections from the same detector. Then the key step: each frame picks the labelling whose intensities agree best with the merge of all other frames, with EM, Wilson normalisation and a bootstrap stability for every decision."
 
 **0:55–1:20 · Run it**
 Run `reindexed run data/frames -o aspirin.hkl --report report`, then open `report/report.md` and `summary.png`.
 > "One command, one HKLF 4 file, and a report: CC½ per shell, completeness, and a flag on every frame we should not trust."
 
-**1:20–1:40 · Proof with a known answer**
-Run `reindexed demo` and show its JSON output.
-> "On simulated data with the real detector geometry and heavy dynamical noise, we label 97 to 99 % of frames correctly, and the uncertain ones are flagged and left out."
+**1:20–1:35 · Same microscope, more signal (show `report/feedback.png`)**
+> "We also read the instrument from the data. Integrating at predicted positions gives two and a half times the usable reflections, and profile fitting needs about half the electron dose for the same precision: less beam damage for aspirin. The report tells the operator the corrected camera constant, the lens ellipticity, how far the beam moves between frames, and that a 1.5-degree precession would more than double the reflections per frame. We checked it by injecting known errors into simulated frames: it recovers them."
 
-**1:40–1:55 · Claude agent**
+**1:35–1:45 · Proof with a known answer**
+Run `reindexed demo` and show its JSON output.
+> "On simulated data with heavy dynamical noise, 97 to 99 % of frames get the right labelling; the uncertain ones are flagged and left out."
+
+**1:45–1:55 · Claude agent**
 Run `reindexed agent …` and show `agent_review.md`.
-> "A Claude agent reads the report, re-runs weak frames with new parameters, removes unreliable ones with a reason, and writes the review, citing literature through Valency."
+> "A Claude agent re-runs weak frames, removes unreliable ones with a reason, and writes the review, ending with advice for the microscope operator."
 
 **1:55–2:00 · Close**
 > "ReIndexED: only the metric, physics-aware, honest about uncertainty. Open source on GitHub."

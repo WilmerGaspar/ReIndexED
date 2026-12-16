@@ -37,23 +37,56 @@ ReIndexED indexes every frame geometrically. It then decides per frame between t
 | `quality.py` | Quality Gate | Finds spots (median background, 6σ threshold, chip-gap mask). Refines the beam centre from Friedel pairs. Drops empty or saturated frames. |
 | `pseudosym.py` | Pseudo-Symmetry Detector | Searches all integer matrices M with entries in {−1, 0, 1} and det ±1 for MᵀG\*M ≈ G\*. The exact solutions give the lattice holohedry (2/m). The near-solutions give the ambiguity operator. **T is derived from the cell, not hard-coded**: distortion 0.0026, spots move ≤ 0.50 px. |
 | `index.py` | Geometric Indexing | Builds spot pairs and TRIAD candidate orientations, keeping one hkl per symmetry orbit for the first vector. Scores all candidates in one vectorised pass and matches the best exactly with a KD-tree. Refines orientation, beam centre and camera scale by least squares, with an excitation-error penalty matched to the 1° precession. Reports a chance-corrected score against random orientations and the nearest zone axis. |
-| `signal.py` | Signal Enhancement | Integrates at every **predicted** excited reflection, not only the detected spots. Uses a Poisson maximum-likelihood profile fit (Fisher scoring) on a radial background model. Self-calibrates the global camera scale over all frames. |
+| `signal.py` | Signal Enhancement | Integrates at every **predicted** excited reflection, not only the detected spots. Uses a Poisson maximum-likelihood profile fit (Fisher scoring) on a radial background model. Fits the spot width by profile likelihood (unbiased). Self-calibrates the global camera scale over all frames. Keeps a summation-integration estimate beside each reflection for the dose-efficiency comparison. |
 | `ambiguity.py` | Ambiguity Resolution | Wilson-normalises the amplitudes. Assigns h or T h to every frame by hard-assignment EM against the leave-one-out merge of the other frames, with 8 random starts. Each choice gets a margin, a correlation with each labelling and a bootstrap stability. The global labelling (all h vs all T h) is set from the summed geometric χ². |
 | `merge.py` | Physics-aware Merging | Applies the Lorentz-precession correction L = g·√(1 − (g/2R₀)²). Drops reflections cut by the precession cone. Down-weights frames within 2° of a zone axis (dynamical scattering). Does Huber-robust per-frame scaling and merges with σ = max(internal, external). |
 | `validity.py` | Validity Layer | Computes CC½ by random half-splits in resolution shells, completeness, and an analytic theta-series check of the reflection list. Sets per-frame flags: weak indexing, zone axis, unstable or low-margin A/B choice, small overlap, rank disagreement. |
 | `agent.py` | Claude Agent | Claude reads the quality report through tools. It re-runs weak frames with other indexing parameters, can leave out frames with a stated reason, re-merges, and writes a review. Optional Valency MCP for literature. |
-| `cli.py`, `report.py` | Output | HKLF 4 file, `report.md`, `report.json`, `frames.csv`, `unmerged.csv` and `summary.png`. |
+| `feedback.py` | Acquisition feedback | Measures signal and dose gain, camera constant, ellipticity, beam position, zone-axis frames, preferred orientation, a precession-angle scan and completeness vs frames. Turns them into advice for the microscope operator, with significance checks. |
+| `cli.py`, `report.py` | Output | HKLF 4 file, `report.md`, `report.json`, `frames.csv`, `unmerged.csv`, `summary.png` and `feedback.png`. |
 | `simulate.py` | Test bench | Synthetic frames with a known answer, used for tests and `reindexed demo`. Not used by the pipeline. |
 
-### Hardware sensitivity: same microscope, more signal
+### Hardware sensitivity: same microscope, more signal, and feedback to the instrument
 
-`signal.py` gets more out of the existing detector without new hardware:
+ReIndexED treats the microscope as part of the measurement. `signal.py` gets more out of the same detector, and `feedback.py` tells the operator what to change for the next run. Each recommendation in the report comes with its number and a significance check. It appears in `report.md` and `feedback.png`, and the Claude agent turns it into advice for the operator.
 
-- **Integration at predicted positions** recovers 2–3× more reflections with I/σ > 3 than the spot finder: 51–109 vs 19–44 per frame on the sample frames.
-- **Poisson ML fitting** matched to the electron-counting detector gives honest σ for weak spots.
-- **Global self-calibration** of the camera length from all frames: scale 0.9985 ± 0.008 on the sample frames.
-- **Precession-aware excitation model** separates full reflections from partials cut by the 1° cone.
-- **Acquisition feedback:** the report flags frames near zone axes, where dynamical scattering is strongest.
+**More signal from the same electrons**
+- **Integration at every predicted reflection**, not only detected spots: **2.5× the usable reflections** on the real sample frames (66 vs 26 per frame with I/σ > 3).
+- **Poisson maximum-likelihood profile fitting** matched to the electron-counting detector. For weak reflections it reaches the precision of conventional summation integration with **about half the electron dose**.
+  - Measured against ground truth on simulated frames: 2.0×.
+  - Estimated from the error model on real frames: 2.1×.
+  - Less dose means less beam damage, which matters for an organic crystal like aspirin.
+- **Unbiased spot width** from the profile likelihood (1.74–1.87 px for a true 1.80 px). The usual second-moment estimate gave 2.0–2.2 px and inflated every intensity by about 20 %.
+
+**What the data say about the instrument**
+
+| Measured from the frames | What it tells the operator |
+|---|---|
+| Camera constant (global self-calibration, ± standard error) | the corrected Å⁻¹/px to enter, if the error is significant |
+| Ellipticity of the pattern (joint fit over all frames, bootstrap error) | projector/intermediate-lens astigmatism to correct |
+| Direct-beam position per frame | descan quality: on the sample frames the pattern moves up to 66 px between frames |
+| Frames within 2° of a zone axis | dynamical scattering: tilt off-axis |
+| Beam directions in the crystal frame (Bingham test) | preferred orientation and the missing wedge |
+| Same orientations at other precession angles | reflections per frame, reflections two frames share, resolution limit |
+| Completeness vs number of frames (fitted) | how many frames are needed, and the orientation-limited ceiling |
+
+**Validated by injecting known errors** into 40 simulated frames:
+
+| Injected | Recovered |
+|---|---|
+| ellipticity 1.20 % at 30° | 1.08 ± 0.05 % at 30.0° (about 10 % is absorbed by the per-frame orientation refinement) |
+| camera constant +1.0 % | +0.88 ± 0.02 % |
+| beam-position scatter 12.7 px | 12.7 px |
+
+Correcting the recovered ellipticity lowers spot residuals from 0.59 to 0.39 px (cross-validated).
+
+**On the 5 real sample frames**, these are the numbers. Most are not yet significant with 4 indexed frames, and the report says so:
+- 2.5× usable reflections; dose-equivalent gain 2.1×.
+- Camera constant −0.15 ± 0.49 % (not significant).
+- Ellipticity 0.35 ± 0.55 % (not significant).
+- Beam moves up to 66 px between frames.
+- The 4 crystals look down nearly the same direction, near [−1 1 −3] (Bingham p = 0.002, too few frames to conclude).
+- With these orientations, a 1.5° precession instead of 1° would sweep 2.3× the reflections per frame (272 → 628), extend fully precessed data from 0.73 to 0.49 Å, and raise the reflections two frames share from 49 to 114.
 
 ## Results
 
@@ -66,8 +99,8 @@ The A/B accuracy below is judged against the true hkl of every reflection.
 | Frames | Spots per frame (median) | Dynamical noise | Indexed | A/B correct | CC½ | Completeness |
 |---|---|---|---|---|---|---|
 | 60 | 36 | 50 % | 60 / 60 | **98.3 %** | 0.16 | 99 % |
-| 150 | 25 | 70 % | 150 / 150 | **98.7 %** | 0.65 | 100 % |
-| 40 | 18 | 80 % | 40 / 40 | **97.5 %** (1 frame left out as unstable) | 0.36 | 94 % |
+| 150 | 25 | 70 % | 150 / 150 | **98.7 %** | 0.62 | 100 % |
+| 40 | 18 | 80 % | 40 / 40 | **97.5 %** (1 frame left out as unstable) | 0.35 | 94 % |
 
 Position rms is 0.23–0.26 px and the camera scale is recovered to 0.1 %. To reproduce:
 
@@ -81,14 +114,14 @@ The ambiguity layer alone was also tested on 300 synthetic frames with 40 reflec
 
 | Frame | Spots indexed | rms (px) | Chance-corrected | A/B choice | Overlap with other frames | Bootstrap stability |
 |---|---|---|---|---|---|---|
-| …321717 | 44 / 51 | 0.97 | 0.86 | h (low margin) | 29 | 0.73 |
-| …353651 | 27 / 33 | 0.96 | 0.81 | h | 32 | 0.96 |
+| …321717 | 44 / 51 | 0.96 | 0.86 | h (low margin) | 29 | 0.85 |
+| …353651 | 27 / 33 | 0.96 | 0.81 | h | 32 | 0.98 |
 | …359687 | – | – | – | empty, dropped by the Quality Gate | – | – |
-| …364783 | 21 / 26 | 1.05 | 0.80 | left out of the merge (unstable) | 31 | 0.30 |
-| …370693 | 26 / 45 | 0.70 | 0.57 | h (small overlap) | 13 | 1.00 |
+| …364783 | 21 / 26 | 1.05 | 0.80 | left out of the merge (unstable) | 31 | 0.50 |
+| …370693 | 26 / 45 | 0.70 | 0.57 | h (small overlap) | 13 | 0.75 |
 
 - Indexing is fast and reliable: 0.1–0.5 s per frame, 81 % of spots indexed, chance-corrected score 0.81.
-- 674 observations merge into 408 unique reflections with CC½ 0.42. The (0 1 0) reflection comes out ≈ 0, consistent with the 2₁ screw axis, which the method was never told about.
+- 675 observations merge into 407 unique reflections with CC½ 0.40. The (0 1 0) reflection comes out ≈ 0, consistent with the 2₁ screw axis, which the method was never told about.
 - **Four frames are far too few for the A/B decision**: each frame shares only 13–32 reflections with the others, and every A/B choice is flagged as low-margin. The decision needs the full 664-frame dataset. The simulations above show what it does once the overlap exists.
 
 ## Usage
@@ -96,7 +129,7 @@ The ambiguity layer alone was also tested on 300 synthetic frames with 40 reflec
 ```bash
 pip install -e .                       # numpy, scipy, tifffile
 pip install -e ".[plot,dev]"           # summary plots and tests
-pytest -q                              # 19 tests, about 3 min
+pytest -q                              # 21 tests, about 4 min
 ```
 
 Main commands:
@@ -115,7 +148,7 @@ Outputs in `report/`:
 - `report.md`: the summary to read first.
 - `frames.csv`: per-frame indexing, A/B choice, margin, stability, flags.
 - `unmerged.csv`: every integrated reflection with its final hkl.
-- `report.json`, `summary.png`.
+- `report.json`, `summary.png`, `feedback.png` (instrument feedback).
 
 ### Claude agent
 
@@ -173,7 +206,7 @@ If the full data are not available in time, `reindexed demo` reproduces the simu
 
 ```
 src/reindexed/   package, one module per layer
-tests/           19 tests (pseudo-symmetry, theta, Lorentz, HKLF 4, ambiguity, end-to-end, agent)
+tests/           21 tests (pseudo-symmetry, theta, Lorentz, HKLF 4, ambiguity, end-to-end, feedback, agent)
 docs/            architecture diagram, summary draft, video script
 data/            local data only, not committed (see data/README.md)
 ```

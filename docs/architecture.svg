@@ -84,5 +84,5 @@
 <rect fill="#fff" stroke="#0b0b0b" stroke-width="1.5" x="520" y="878" width="300" height="76" rx="10"/>
 <text font-family="Space Grotesk, Helvetica, Arial, sans-serif" font-weight="700" font-size="16" fill="#0b0b0b" x="536" y="905">Output</text>
 <text font-size="13.5" fill="#0b0b0b" x="536" y="927">SHELX .hkl (HKLF 4)</text>
-<text font-size="13" fill="#545454" x="536" y="944">per-frame report · pip package</text>
+<text font-size="13" fill="#545454" x="536" y="944">report + instrument feedback</text>
 </svg>
