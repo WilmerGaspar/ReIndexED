@@ -20,7 +20,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-agent = ["anthropic>=0.40"]
+agent = ["anthropic>=2.21"]
 plot = ["matplotlib>=3.7"]
 dev = ["pytest>=7"]
 

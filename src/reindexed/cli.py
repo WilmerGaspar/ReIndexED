@@ -46,6 +46,11 @@ def _setup(a):
 
 
 def main(argv=None):
+    for stream in (sys.stdout, sys.stderr):     # Windows consoles and pipes may not be UTF-8
+        try:
+            stream.reconfigure(errors="replace")
+        except (AttributeError, ValueError):
+            pass
     p = argparse.ArgumentParser(prog="reindexed", description="Resolve indexing ambiguity in serial ED.")
     sub = p.add_subparsers(dest="cmd", required=True)
     _run_args(sub.add_parser("run", help="process a folder of frames"))
@@ -70,6 +75,9 @@ def main(argv=None):
         from pathlib import Path
         from . import pipeline, simulate
         out = Path(a.out)
+        if (out / "frames").is_dir() and any((out / "frames").iterdir()):
+            print(f"error: {out / 'frames'} is not empty; choose another --out", file=sys.stderr)
+            return 2
         truth = simulate.dataset(out / "frames", a.frames, pair_corr=a.pair_corr, seed=a.seed,
                                  counts=a.counts, dyn_noise=a.noise, n_empty=1)
         s = pipeline.run(out / "frames", Cell(), Experiment(), pipeline.Params(jobs=a.jobs),
@@ -80,7 +88,8 @@ def main(argv=None):
         summary = {k: v for k, v in sc.items() if k != "per_frame"}
         summary["accuracy_on_merged_frames"] = acc_m
         summary["frames_merged"] = len(merged)
-        (out / "report" / "demo_score.json").write_text(json.dumps(summary, indent=2))
+        (out / "report").mkdir(parents=True, exist_ok=True)
+        (out / "report" / "demo_score.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
         print(json.dumps(summary, indent=2))
         return 0
 
@@ -98,16 +107,32 @@ def main(argv=None):
 
     from . import pipeline
     cell, exp, params = _setup(a)
-    if a.cmd == "run":
+    try:
         s = pipeline.run(a.frames, cell, exp, params, a.output, a.report)
+    except FileNotFoundError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    if s.merged is None:
+        print(f"no reflections could be merged, so {a.output} was not written; "
+              f"see {a.report}/report.md and {a.report}/frames.csv", file=sys.stderr)
+    else:
         print(f"wrote {a.output} and {a.report}/report.md")
+    if a.cmd == "run":
         return 0 if s.merged is not None else 1
 
     if a.cmd == "agent":
-        from .agent import supervise
-        s = pipeline.run(a.frames, cell, exp, params, a.output, a.report)
-        text = supervise(s, a.output, a.report, model=a.model, max_turns=a.max_turns,
-                         valency_url=a.valency_url)
+        try:
+            from .agent import supervise
+            text = supervise(s, a.output, a.report, model=a.model, max_turns=a.max_turns,
+                             valency_url=a.valency_url)
+        except ImportError:
+            print('error: the agent needs the Anthropic SDK: pip install -e ".[agent]"', file=sys.stderr)
+            return 3
+        except Exception as e:      # auth, network, rate limits: pipeline outputs are already written
+            print(f"error: the Claude agent stopped ({type(e).__name__}: {e}). The pipeline outputs "
+                  f"in {a.report}/ are complete. Check credentials with `ant auth login` or "
+                  f"ANTHROPIC_API_KEY.", file=sys.stderr)
+            return 3
         print(text)
         return 0
     return 1

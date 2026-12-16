@@ -6,7 +6,13 @@ from pathlib import Path
 
 
 def _f(x, fmt="{:.3f}"):
-    return "–" if x is None else fmt.format(x)
+    """Format a number; None, NaN or anything unformattable becomes a dash."""
+    try:
+        if x is None or x != x:
+            return "–"
+        return fmt.format(x)
+    except (TypeError, ValueError):
+        return "–"
 
 
 def markdown(summ: dict, rows: list[dict]) -> str:
@@ -41,18 +47,22 @@ def markdown(summ: dict, rows: list[dict]) -> str:
     if amb.get("note"):
         L += [f"> {amb['note']}", ""]
     if mg and "cc_half" in mg:
-        cc, comp = mg["cc_half"], mg["completeness"]
+        cc, comp = mg.get("cc_half") or {}, mg.get("completeness") or {}
+        gmax = comp.get("g_max")
+        pct = None if comp.get("completeness") is None else comp["completeness"] * 100
         L += ["## Merged data", "",
-              f"- {mg['n_observations']} observations from {mg['frames_merged']} frames → "
-              f"{mg['n_unique']} unique reflections, mean multiplicity {mg['mean_multiplicity']:.2f}",
-              f"- CC½ {cc['cc_half']:.3f} ± {cc['cc_half_sd']:.3f}, "
-              f"completeness {comp['completeness'] * 100:.1f} % to {1 / comp['g_max']:.2f} Å, "
-              f"mean I/σ {mg['mean_i_over_sigma']:.1f}",
-              f"- theta check of the reflection list: relative deficit {mg['theta_check']['relative_deficit']:.1e}",
+              f"- {mg.get('n_observations')} observations from {mg.get('frames_merged')} frames → "
+              f"{mg.get('n_unique')} unique reflections, mean multiplicity "
+              f"{_f(mg.get('mean_multiplicity'), '{:.2f}')}",
+              f"- CC½ {_f(cc.get('cc_half'))} ± {_f(cc.get('cc_half_sd'))}, "
+              f"completeness {_f(pct, '{:.1f}')} % to {_f(1 / gmax if gmax else None, '{:.2f}')} Å, "
+              f"mean I/σ {_f(mg.get('mean_i_over_sigma'), '{:.1f}')}",
+              f"- theta check of the reflection list: relative deficit "
+              f"{_f((mg.get('theta_check') or {}).get('relative_deficit'), '{:.1e}')}",
               "", "| d (Å) | CC½ |", "|---|---|"]
-        for sh in cc["shells"]:
-            dmax = "∞" if sh["d_max"] is None else f"{sh['d_max']:.2f}"
-            L.append(f"| {dmax} – {sh['d_min']:.2f} | {_f(sh['cc_half'])} |")
+        for sh in cc.get("shells", []):
+            dmax = "∞" if sh.get("d_max") is None else f"{sh['d_max']:.2f}"
+            L.append(f"| {dmax} – {_f(sh.get('d_min'), '{:.2f}')} | {_f(sh.get('cc_half'))} |")
         L.append("")
     elif mg.get("note"):
         L += ["## Merged data", "", f"> {mg['note']}", ""]
@@ -79,7 +89,10 @@ def plots(s, rows, report_dir) -> None:
 
     report_dir = Path(report_dir)
     fig, ax = plt.subplots(1, 3, figsize=(13, 3.8))
-    m = [r["ab_margin"] for r in rows if r.get("ab_margin") is not None]
+    def finite(vals):
+        return [float(v) for v in vals if v is not None and np.isfinite(v)]
+
+    m = finite(r.get("ab_margin") for r in rows)
     if m:
         ax[0].hist(m, bins=30, color="0.2")
         ax[0].axvline(1, color="tab:red", lw=1)
@@ -87,9 +100,9 @@ def plots(s, rows, report_dir) -> None:
     if s.stats.get("cc_half"):
         sh = s.stats["cc_half"]["shells"]
         x = [0.5 * (a["g_min"] + a["g_max"]) for a in sh]
-        ax[1].plot(x, [a["cc_half"] for a in sh], "o-", color="0.2")
+        ax[1].plot(x, [np.nan if a["cc_half"] is None else a["cc_half"] for a in sh], "o-", color="0.2")
     ax[1].set(title="CC½ by resolution", xlabel="|g| (1/Å)", ylim=(-0.1, 1.05))
-    rms = [r["rms_px"] for r in rows if r.get("indexed_ok")]
+    rms = finite(r.get("rms_px") for r in rows if r.get("indexed_ok"))
     if rms:
         ax[2].hist(rms, bins=30, color="0.2")
     ax[2].set(title="Indexing rms per frame", xlabel="px")

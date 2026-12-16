@@ -96,7 +96,7 @@ The ambiguity layer alone was also tested on 300 synthetic frames with 40 reflec
 ```bash
 pip install -e .                       # numpy, scipy, tifffile
 pip install -e ".[plot,dev]"           # summary plots and tests
-pytest -q                              # 16 tests, about 3 min
+pytest -q                              # 19 tests, about 3 min
 ```
 
 Main commands:
@@ -163,11 +163,17 @@ The agent loop is tested offline with a mock client. It has not yet been run aga
 
 If the full data are not available in time, `reindexed demo` reproduces the simulated results above.
 
+**If something goes wrong:**
+- A frame that cannot be read is reported in `report/frames.csv` (column `quality` starts with `error:`); the run goes on.
+- If the parallel run fails, it continues in one process automatically. You can also force that with `--jobs 1`.
+- "no reflections could be merged": too few usable frames share reflections. Check `report/frames.csv`.
+- Agent errors (credentials, network) leave the pipeline outputs intact. Run `ant auth login` or set `ANTHROPIC_API_KEY`, then try again.
+
 ## Repository layout
 
 ```
 src/reindexed/   package, one module per layer
-tests/           16 tests (pseudo-symmetry, theta, Lorentz, HKLF 4, ambiguity, end-to-end, agent)
+tests/           19 tests (pseudo-symmetry, theta, Lorentz, HKLF 4, ambiguity, end-to-end, agent)
 docs/            architecture diagram, summary draft, video script
 data/            local data only, not committed (see data/README.md)
 ```

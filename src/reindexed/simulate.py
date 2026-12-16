@@ -95,7 +95,7 @@ def dataset(folder, n_frames: int = 40, cell: Cell | None = None, exp: Experimen
         R = Rotation.random(random_state=rng.integers(1 << 31)).as_matrix()
         img, info = frame(R, cell, exp, intens if i < n_frames else {}, group, rng,
                           counts=counts, dyn_noise=dyn_noise)
-        tifffile.imwrite(folder / f"{name}_frame.tif", img)
+        tifffile.imwrite(folder / f"{name}.tif", img)
         truth["frames"][name] = {"R": R, **info} if i < n_frames else {"R": R}
     return truth
 

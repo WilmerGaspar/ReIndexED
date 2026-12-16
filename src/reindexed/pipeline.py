@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import csv
 import json
 import os
+import sys
 import time
+import warnings
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 from functools import partial
@@ -63,8 +66,11 @@ class Session:
 
 
 def process_frame(path, cell: Cell, exp: Experiment, op, group, params: Params,
-                  scale0: float = 1.0, integrate: bool = True, overrides: dict | None = None) -> FrameResult:
-    fid = io.frame_id(path)
+                  scale0: float = 1.0, integrate: bool = True, overrides: dict | None = None,
+                  fid: str | None = None) -> FrameResult:
+    if isinstance(path, tuple):            # (path, frame id) from index_all
+        path, fid = path
+    fid = fid or io.frame_id(path)
     p = {**params.__dict__, **(overrides or {})}
     try:
         im = io.read_frame(path)
@@ -80,7 +86,8 @@ def process_frame(path, cell: Cell, exp: Experiment, op, group, params: Params,
             res.table = signal.integrate(im, res.indexing, sp.xy, cell, exp)
         return res
     except Exception as e:                     # one bad frame must not stop the run
-        dummy = quality.QualityReport(fid, False, f"error: {e}", 0, np.nan, np.nan, np.nan, np.nan)
+        msg = " ".join(f"{type(e).__name__}: {e}".split())[:200]
+        dummy = quality.QualityReport(fid, False, f"error: {msg}", 0, np.nan, np.nan, np.nan, np.nan)
         return FrameResult(fid, str(path), dummy, error=repr(e))
 
 
@@ -88,8 +95,13 @@ def _map(fn, items, jobs):
     jobs = jobs or os.cpu_count() or 1
     if jobs == 1 or len(items) < 4:
         return [fn(x) for x in items]
-    with ProcessPoolExecutor(jobs) as ex:
-        return list(ex.map(fn, items, chunksize=max(1, len(items) // (jobs * 8))))
+    try:
+        with ProcessPoolExecutor(min(jobs, 61)) as ex:     # 61: Windows limit
+            return list(ex.map(fn, items, chunksize=max(1, len(items) // (jobs * 8))))
+    except Exception as e:      # broken pool (memory, spawn problems): finish in this process
+        print(f"warning: parallel run failed ({type(e).__name__}: {e}); continuing with one process",
+              file=sys.stderr)
+        return [fn(x) for x in items]
 
 
 def new_session(cell: Cell, exp: Experiment, params: Params) -> Session:
@@ -102,17 +114,19 @@ def new_session(cell: Cell, exp: Experiment, params: Params) -> Session:
 
 
 def index_all(s: Session, paths, log=print) -> None:
+    paths = list(paths)
+    items = list(zip(paths, io.unique_ids(paths)))
     t0 = time.time()
     f1 = partial(process_frame, cell=s.cell, exp=s.exp, op=s.op, group=s.metric_group,
                  params=s.params, scale0=1.0, integrate=False)
-    first = _map(f1, list(paths), s.params.jobs)
+    first = _map(f1, items, s.params.jobs)
     s.calibration = signal.self_calibrate([r.indexing for r in first if r.indexing])
     log(f"pass 1: {sum(1 for r in first if r.indexing and r.indexing.ok)}/{len(first)} frames indexed, "
         f"global scale {s.calibration['scale']:.4f} ({time.time() - t0:.0f} s)")
     t1 = time.time()
     f2 = partial(process_frame, cell=s.cell, exp=s.exp, op=s.op, group=s.metric_group,
                  params=s.params, scale0=s.calibration["scale"], integrate=True)
-    for r in _map(f2, list(paths), s.params.jobs):
+    for r in _map(f2, items, s.params.jobs):
         s.results[r.frame] = r
     s.timings = {"pass1_s": t1 - t0, "pass2_s": time.time() - t1}
     ok = sum(1 for r in s.results.values() if r.table is not None)
@@ -122,7 +136,8 @@ def index_all(s: Session, paths, log=print) -> None:
 def rerun_frame(s: Session, frame: str, **overrides) -> FrameResult:
     old = s.results[frame]
     r = process_frame(old.path, s.cell, s.exp, s.op, s.metric_group, s.params,
-                      scale0=s.calibration.get("scale", 1.0), integrate=True, overrides=overrides)
+                      scale0=s.calibration.get("scale", 1.0), integrate=True, overrides=overrides,
+                      fid=frame)
     s.results[frame] = r
     return r
 
@@ -141,7 +156,9 @@ def finalize(s: Session, log=print) -> None:
     s.amb_info = info
     use = {}
     for f, d in s.decisions.items():
-        if not (d.stability >= p.min_stability):
+        if not np.isfinite(d.stability):
+            s.excluded.setdefault(f, f"too few reflections shared with other frames ({d.n_overlap})")
+        elif not (d.stability >= p.min_stability):
             s.excluded.setdefault(f, f"unstable A/B decision (bootstrap {d.stability:.2f})")
         elif d.margin < 0:
             s.excluded.setdefault(f, f"A/B choice not backed by its own data (margin {d.margin:.2f})")
@@ -250,15 +267,17 @@ def write_outputs(s: Session, hkl_path, report_dir) -> dict:
     report_dir.mkdir(parents=True, exist_ok=True)
     out = {}
     if s.merged is not None:
+        Path(hkl_path).parent.mkdir(parents=True, exist_ok=True)
         out["hkl_scale_factor"] = merge.write_hklf4(hkl_path, s.merged)
         out["hkl"] = str(hkl_path)
     rows = frame_rows(s)
     cols = sorted({k for r in rows for k in r}, key=lambda k: (k != "frame", k))
-    with open(report_dir / "frames.csv", "w") as fh:
-        fh.write(",".join(cols) + "\n")
+    with open(report_dir / "frames.csv", "w", newline="", encoding="utf-8") as fh:
+        w = csv.writer(fh)
+        w.writerow(cols)
         for r in rows:
-            fh.write(",".join("" if r.get(c) is None else str(r.get(c)).replace(",", " ") for c in cols) + "\n")
-    with open(report_dir / "unmerged.csv", "w") as fh:
+            w.writerow(["" if r.get(c) is None else r.get(c) for c in cols])
+    with open(report_dir / "unmerged.csv", "w", encoding="utf-8") as fh:
         fh.write("frame,h,k,l,I,sigma,g,s_ratio,observed,reindexed\n")
         for f, r in sorted(s.results.items()):
             t = r.table
@@ -272,15 +291,17 @@ def write_outputs(s: Session, hkl_path, report_dir) -> dict:
     summ = summary(s)
     summ["outputs"] = {**out, "frames_csv": str(report_dir / "frames.csv"),
                        "unmerged_csv": str(report_dir / "unmerged.csv")}
-    with open(report_dir / "report.json", "w") as fh:
+    with open(report_dir / "report.json", "w", encoding="utf-8") as fh:
         json.dump(summ, fh, indent=2)
     from .report import markdown
-    (report_dir / "report.md").write_text(markdown(summ, rows))
+    (report_dir / "report.md").write_text(markdown(summ, rows), encoding="utf-8")
     try:
         from .report import plots
         plots(s, rows, report_dir)
     except ImportError:
-        pass
+        pass                                    # matplotlib not installed: no figure
+    except Exception as e:                      # a figure must never stop the run
+        warnings.warn(f"summary.png not written: {e}")
     return summ
 
 

@@ -188,5 +188,5 @@ def supervise(session: pipeline.Session, hkl_path, report_dir, model: str = MODE
     review = text + "\n\n---\nActions taken by the agent:\n" + \
         ("\n".join(f"- {a}" for a in tools.log) or "- none")
     Path(report_dir).mkdir(parents=True, exist_ok=True)
-    (Path(report_dir) / "agent_review.md").write_text(review)
+    (Path(report_dir) / "agent_review.md").write_text(review, encoding="utf-8")
     return review

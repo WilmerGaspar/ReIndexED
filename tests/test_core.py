@@ -111,3 +111,36 @@ def test_frame_flags():
     flags = validity.frame_flags({"chance_corrected": 0.1, "zone_angle_deg": 1.0}, d)
     assert set(flags) == {"weak-indexing", "zone-axis-dynamical", "unstable-AB", "low-margin-AB",
                           "small-overlap", "rank-disagrees"}
+
+
+def test_frame_ids_stay_unique_when_files_share_a_prefix(tmp_path):
+    from reindexed import io
+    names = ["1765270321717_0-th0_raw.tiff", "1765270321717_1-th0_raw.tiff", "x.tif", "x.tiff"]
+    ids = io.unique_ids([tmp_path / n for n in names])
+    assert len(set(ids)) == 4 and ids[0] == "1765270321717_0-th0_raw"
+
+
+def test_hklf4_skips_nan_and_caps_sigma(tmp_path):
+    m = merge.Merged(np.array([[1, 0, 0], [0, 2, 0], [0, 0, 3]]), np.array([10.0, np.nan, 1.0]),
+                     np.array([1.0, 1.0, 1e9]), np.array([1, 1, 1]), np.array([0.1, 0.2, 0.3]), {})
+    merge.write_hklf4(tmp_path / "x.hkl", m)
+    lines = (tmp_path / "x.hkl").read_text().splitlines()
+    assert len(lines) == 3 and all(len(line) == 28 for line in lines)
+    assert "nan" not in "".join(lines).lower()
+
+
+def test_markdown_survives_missing_numbers():
+    from reindexed.report import markdown
+    summ = {"cell": {"a": 1, "b": 1, "c": 1, "beta": 90}, "merge_symmetry": "metric",
+            "lorentz_correction": True, "pseudo_symmetry": [],
+            "frames": {"total": 1, "kept_by_quality_gate": 1, "indexed": 1, "with_ab_decision": 1,
+                       "excluded_from_merge": 0},
+            "indexing": {"median_rms_px": None, "median_indexed_fraction": None, "median_chance_corrected": None},
+            "calibration": {}, "ambiguity": {},
+            "merging": {"cc_half": {"cc_half": None, "cc_half_sd": None, "shells": [
+                {"g_min": 0.1, "g_max": 0.2, "d_max": None, "d_min": 5.0, "cc_half": None}]},
+                "completeness": {"completeness": None, "g_max": None}, "theta_check": {},
+                "n_observations": 3, "n_unique": 2, "mean_multiplicity": None, "mean_i_over_sigma": None,
+                "frames_merged": 1}}
+    text = markdown(summ, [])
+    assert "CC½ –" in text

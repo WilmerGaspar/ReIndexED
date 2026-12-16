@@ -108,7 +108,10 @@ _OFF = 64          # |h|, |k|, |l| < 64
 
 
 def encode(H: np.ndarray) -> np.ndarray:
-    H = np.asarray(H, dtype=np.int64) + _OFF
+    H = np.asarray(H, dtype=np.int64)
+    if H.size and np.abs(H).max() >= _OFF:
+        raise ValueError(f"|h|, |k|, |l| must be below {_OFF}; reduce the resolution limit or cell size")
+    H = H + _OFF
     return (H[..., 0] * 128 + H[..., 1]) * 128 + H[..., 2]
 
 

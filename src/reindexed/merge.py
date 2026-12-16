@@ -115,13 +115,19 @@ def scale_and_merge(frames, keys, obs: Observations, n_iter: int = 15, huber: fl
 
 
 def write_hklf4(path, merged: Merged, max_value: float = 9999.0) -> float:
-    """SHELX HKLF 4 file (3I4, 2F8.2). Intensities are rescaled to fit; returns the factor."""
-    top = np.nanmax(np.abs(merged.I)) if merged.I.size else 1.0
+    """SHELX HKLF 4 file (3I4, 2F8.2). Intensities are rescaled to fit; returns the factor.
+
+    Rows with a non-finite intensity or sigma are skipped; sigma is capped so the
+    fixed-width columns never overflow.
+    """
+    ok = np.isfinite(merged.I) & np.isfinite(merged.sigma)
+    top = np.max(np.abs(merged.I[ok])) if ok.any() else 1.0
     f = max_value / top if top > 0 else 1.0
-    order = np.lexsort((merged.hkl[:, 2], merged.hkl[:, 1], merged.hkl[:, 0]))
-    with open(path, "w") as fh:
+    hkl, I, sig = merged.hkl[ok], merged.I[ok] * f, merged.sigma[ok] * f
+    order = np.lexsort((hkl[:, 2], hkl[:, 1], hkl[:, 0]))
+    with open(path, "w", encoding="ascii") as fh:
         for i in order:
-            h, k, l = merged.hkl[i]
-            fh.write(f"{h:4d}{k:4d}{l:4d}{merged.I[i] * f:8.2f}{max(merged.sigma[i] * f, 0.01):8.2f}\n")
+            h, k, l = (int(v) for v in hkl[i])
+            fh.write(f"{h:4d}{k:4d}{l:4d}{I[i]:8.2f}{min(max(sig[i], 0.01), 99999.99):8.2f}\n")
         fh.write(f"{0:4d}{0:4d}{0:4d}{0:8.2f}{0:8.2f}\n")
     return float(f)
