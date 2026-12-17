@@ -1,8 +1,8 @@
 # ReIndexED: resolving the a ≈ c indexing ambiguity in serial electron diffraction
 
-**Team:** Wilmer Gaspar Espinoza, Adewunmi Olaniyi
-**Challenge:** 1.1, Resolving Indexing Ambiguity in Electron Diffraction Patterns (NanoMEGAS)
-**Code:** https://github.com/WilmerGaspar/ReIndexED (MIT) · full-data outputs in `results/`
+**Team:** Wilmer Gaspar Espinoza, Adewunmi Olaniyi\
+**Challenge:** 1.1, Resolving Indexing Ambiguity in Electron Diffraction Patterns (NanoMEGAS)\
+**Code:** https://github.com/WilmerGaspar/ReIndexED (MIT) · full-data outputs in `results/`\
 **Builds on:** ideas from Spectral Identifier (https://github.com/WilmerGaspar/spectral-identifier-v1, MIT), an earlier open-source project by Wilmer Gaspar Espinoza, Adewunmi Olaniyi, Pushpender Kumar and Eugenio Bustamante: the chance-corrected reliability score, correlation (centred cosine) scoring of intensities, and the Ramanujan theta completeness check, re-implemented here for electron diffraction.
 
 ## Problem
@@ -29,6 +29,7 @@ One command (`reindexed run frames/`) turns raw frames into a SHELX HKLF 4 file 
 - CC½ 0.68 overall; 0.73 to 1.5 Å, 0.45 at 1.5–1.2 Å, near 0.1 beyond 1.2 Å, where the 1° precession data are weak.
 
 **Physical check: the space-group absences come out right, although the per-frame decisions never see the space group.**
+
 - 0k0 with odd k (2₁ axis): mean I 10, against 443 for even k ((0 2 0) = 941, (0 4 0) = 813).
 - h0l with h even, l odd (c glide): mean I **19**, against **276** for their T images. T swaps these two classes, so random A/B decisions would make them equal. They differ 15×, and the absent class is as weak as h0l reflections absent under either labelling (22): no leakage from mislabelled frames is detectable.
 
