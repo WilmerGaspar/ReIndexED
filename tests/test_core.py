@@ -191,8 +191,52 @@ def test_remerge_from_csv(tmp_path):
             "merge_symmetry": "metric", "lorentz_correction": True, "pseudo_symmetry": [],
             "calibration": {}}
     (tmp_path / "report.json").write_text(__import__("json").dumps(summ), encoding="utf-8")
-    st = pipeline.remerge(tmp_path, tmp_path / "x.hkl", CELL, EXP, pipeline.Params(), log=lambda *_: None)
+    st = pipeline.remerge(tmp_path, tmp_path / "x.hkl", CELL, EXP, pipeline.Params(glide="none"),
+                          log=lambda *_: None)
     assert st["frames_merged"] == 11
     assert st["median_i_over_sigma"] > 5
     assert (tmp_path / "x.hkl").read_text().strip().endswith("0.00    0.00")
     assert "remerge" in (tmp_path / "report.md").read_text(encoding="utf-8")
+
+
+def test_setting_check_reads_the_c_glide():
+    rng = np.random.default_rng(11)
+    H = np.array([[h, 0, l] for h in range(-6, 7) for l in range(-6, 7) if (h, l) != (0, 0)])
+    I = np.where(H[:, 2] % 2 == 1, rng.normal(0, 1, len(H)), rng.gamma(2.0, 10.0, len(H)))
+    sig = np.ones(len(H))
+    grp = pseudosym.metric_symmetry(CELL)
+    st = validity.setting_check(H, I, sig, T, grp, "c")
+    assert st["decided"] and not st["flip_all"] and st["z"] > 3
+    st2 = validity.setting_check(H @ T.T, I, sig, T, grp, "c")      # every frame mislabelled
+    assert st2["decided"] and st2["flip_all"]
+
+
+def test_remerge_relabels_to_the_glide_setting(tmp_path):
+    from reindexed import pipeline
+    rng = np.random.default_rng(8)
+    Hs = np.array([[h, k, l] for h in range(-7, 8) for k in range(0, 2) for l in range(-7, 8)
+                   if (h, k, l) != (0, 0, 0)])
+    J0 = np.where((Hs[:, 1] == 0) & (Hs[:, 2] % 2 == 1), 0.0, rng.gamma(2.0, 50.0, len(Hs)))
+    frames = [f"f{i}" for i in range(10)]
+    with open(tmp_path / "frames.csv", "w", encoding="utf-8") as fh:
+        fh.write("frame,ab_choice,excluded,flags,zone_angle_deg\n")
+        for f in frames:
+            fh.write(f"{f},h,,,10.0\n")
+    with open(tmp_path / "unmerged.csv", "w", encoding="utf-8") as fh:
+        fh.write("frame,h,k,l,I,sigma,g,s_ratio,observed,reindexed\n")
+        for f in frames:
+            for h, j in zip(Hs @ T.T, J0):                    # stored in the swapped setting
+                fh.write(f"{f},{h[0]},{h[1]},{h[2]},{rng.normal(j, 5):.3f},5.000,0.5000,0.100,1,0\n")
+    summ = {"frames": {"total": 10, "kept_by_quality_gate": 10, "indexed": 10, "with_ab_decision": 10,
+                       "excluded_from_merge": 0},
+            "indexing": {"median_rms_px": 1.0, "median_indexed_fraction": 0.5, "median_chance_corrected": 0.5},
+            "ambiguity": {"n_flipped": 0}, "cell": {"a": 1, "b": 1, "c": 1, "beta": 90},
+            "merge_symmetry": "metric", "lorentz_correction": True, "pseudo_symmetry": [], "calibration": {}}
+    (tmp_path / "report.json").write_text(__import__("json").dumps(summ), encoding="utf-8")
+    st = pipeline.remerge(tmp_path, tmp_path / "x.hkl", CELL, EXP, pipeline.Params(), log=lambda *_: None)
+    assert st["setting"]["flipped_all"] and st["setting"]["z"] > 3
+    rep = __import__("json").loads((tmp_path / "report.json").read_text())
+    assert rep["ambiguity"]["n_flipped"] == 10
+    # running it again finds the data already in the glide setting
+    st2 = pipeline.remerge(tmp_path, tmp_path / "x.hkl", CELL, EXP, pipeline.Params(), log=lambda *_: None)
+    assert not st2["setting"].get("flipped_all") and st2["setting"]["z"] > 3

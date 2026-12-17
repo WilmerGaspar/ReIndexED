@@ -21,15 +21,16 @@ Cell a = 11.429, b = 6.597, c = 11.395 Å, β = 95.75° (only the metric is used
 
 ## Ambiguity resolution
 
-- frames compared: 573, flipped to P h: 303
+- frames compared: 573, flipped to P h: 270
 - median margin z(chosen) − z(other): 2.01
 - median bootstrap stability: 0.97
-- global labelling from geometry: Δχ² = 133.4 (kept)
+- global labelling from geometry: Δχ² = 133.4 (kept); overruled by the c-glide absences (see Merged data)
 
 ## Merged data
 
 - 129027 observations from 544 frames → 2457 unique reflections, mean multiplicity 52.51
 - CC½ 0.682 ± 0.172, completeness 100.0 % to 0.73 Å, I/σ per merged reflection: median 1.0, mean 2.0
+- global a/c setting from the c-glide absences: in 61 of 94 reflection pairs related by P, the member that must be absent (h0l with odd l) is the weaker one (mean I 2.7 vs 38.5; signed-rank z = 4.3). Every frame was relabelled (z before -4.3), overruling the geometric choice above, which rests on the 0.3 % a/c length difference that the measured pattern ellipticity can mask
 - theta check of the reflection list: relative deficit 8.3e-11
 
 | d (Å) | CC½ |
@@ -43,7 +44,7 @@ Cell a = 11.429, b = 6.597, c = 11.395 Å, β = 95.75° (only the metric is used
 | 0.81 – 0.77 | 0.081 |
 | 0.77 – 0.73 | 0.062 |
 
-> Scaling and merging were repeated from `frames.csv` and `unmerged.csv` (`reindexed remerge`), keeping the run's A/B decisions and exclusions.
+> Scaling and merging were repeated from `frames.csv` and `unmerged.csv` (`reindexed remerge`), keeping the run's A/B decisions and exclusions. The acquisition feedback below is kept from the original run; its crystal directions [uvw] were computed in each frame's geometric labelling, before the A/B decisions, so the named preferred axis is approximate (the Bingham test is unaffected: mixing labellings can only weaken a preferred orientation).
 
 ## Acquisition feedback for the microscope
 

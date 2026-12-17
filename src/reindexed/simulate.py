@@ -1,7 +1,8 @@
 """Synthetic serial ED frames with a known answer, for tests and demos.
 
 Each frame is a random crystal orientation. Reflection intensities come from a
-random, 2/m-symmetric "structure" (Wilson statistics with a resolution falloff),
+random, 2/m-symmetric "structure" (Wilson statistics with a resolution falloff,
+and the P2_1/c absences),
 optionally with a chosen correlation between I(h) and I(P h), so the indexing
 ambiguity is as hard as in the real data. Nothing here is used by the pipeline.
 """
@@ -19,7 +20,7 @@ from .index import excitation
 
 
 def structure(cell: Cell, group, op, gmax: float = 1.6, pair_corr: float = 0.12,
-              b_factor: float = 3.0, seed: int = 0) -> dict:
+              b_factor: float = 3.0, seed: int = 0, absences: bool = True) -> dict:
     """Random intensities per canonical key (2/m-symmetric).
 
     pair_corr mixes I(h) and I(P h); with the resolution falloff, the default 0.12 gives
@@ -42,6 +43,10 @@ def structure(cell: Cell, group, op, gmax: float = 1.6, pair_corr: float = 0.12,
             I[j[i]] = w * base[i] + (1 - w) * base[j[i]]
     g = np.linalg.norm(G[first], axis=1)
     I *= np.exp(-b_factor * g ** 2 / 2)
+    if absences:            # P2_1/c: h0l with odd l (c glide) and 0k0 with odd k (2_1 screw)
+        Hf = H[first]
+        I[(Hf[:, 1] == 0) & (Hf[:, 2] % 2 == 1)] = 0.0
+        I[(Hf[:, 0] == 0) & (Hf[:, 2] == 0) & (Hf[:, 1] % 2 == 1)] = 0.0
     return dict(zip(uk.tolist(), I.tolist()))
 
 

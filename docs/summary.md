@@ -2,74 +2,54 @@
 
 **Team:** Wilmer Gaspar Espinoza, Adewunmi Olaniyi
 **Challenge:** 1.1, Resolving Indexing Ambiguity in Electron Diffraction Patterns (NanoMEGAS)
-**Code:** https://github.com/WilmerGaspar/ReIndexED (MIT)
+**Code:** https://github.com/WilmerGaspar/ReIndexED (MIT) · full-data outputs in `results/`
 **Builds on:** ideas from Spectral Identifier (https://github.com/WilmerGaspar/spectral-identifier-v1, MIT), an earlier open-source project by Wilmer Gaspar Espinoza, Adewunmi Olaniyi, Pushpender Kumar and Eugenio Bustamante: the chance-corrected reliability score, correlation (centred cosine) scoring of intensities, and the Ramanujan theta completeness check, re-implemented here for electron diffraction.
-
-> Draft for the 1–2 page summary. Paste it into Google Docs. Replace the lines marked **[full data]** with the numbers from `report/report.md` after the run on the 664 frames.
 
 ## Problem
 
-Aspirin (P2₁/c, a = 11.429 Å, b = 6.597 Å, c = 11.395 Å, β = 95.75°) has a and c within 0.3 %. Every frame can therefore be indexed in two ways, h = (h,k,l) or T h = (l,−k,h). Up to 1 Å⁻¹ the two labellings place spots within 0.5 px of each other, so geometry cannot tell them apart.
-
-Merging frames with inconsistent labels mixes two different intensity sets, I(h) and I(T h), whose correlation is only about 0.36. The task is an hkl list with intensities, obtained using only the unit-cell metric.
+Aspirin (P2₁/c, a = 11.429 Å, b = 6.597 Å, c = 11.395 Å, β = 95.75°) has a and c within 0.3 %. Every frame can be indexed in two ways, h = (h,k,l) or T h = (l,−k,h). Up to 1 Å⁻¹ the two labellings place spots within 0.5 px of each other, so geometry cannot tell them apart. Merging frames with inconsistent labels mixes I(h) and I(T h), whose correlation is only about 0.36.
 
 ## Approach
 
-ReIndexED is an eight-layer pipeline. One command (`reindexed run frames/`) turns raw frames into a SHELX HKLF 4 file and a per-frame report.
+One command (`reindexed run frames/`) turns raw frames into a SHELX HKLF 4 file and a per-frame report, in about 1 s per frame. Eight layers:
 
-1. **Quality Gate.** Finds spots on the counting detector, refines the beam centre from Friedel pairs, and drops empty or saturated frames.
-2. **Pseudo-Symmetry Detector.** Searches the integer matrices M with MᵀG\*M ≈ G\*.
-   - The exact solutions give the lattice holohedry, 2/m.
-   - The near-solution gives T, with metric distortion 0.0026.
-   - T is derived, not hard-coded, so the method carries over to any cell.
-3. **Geometric Indexing.** Builds TRIAD candidates from spot pairs and scores thousands of orientations at once. Refines orientation, centre and camera scale by least squares with a 1° precession excitation model. Each frame gets a chance-corrected score against random orientations.
-4. **Signal Enhancement.** Fits a Poisson maximum-likelihood profile at every predicted reflection, on a radial background model, with the spot width estimated by profile likelihood.
-   - This gives 2.5× more reflections with I/σ > 3 than spot finding on the real frames, with no new hardware.
-   - For weak reflections, it reaches the precision of conventional summation integration with about half the electron dose (2.0× against ground truth in simulation).
-   - The camera scale is self-calibrated over all frames.
-5. **Ambiguity Resolution.** Wilson-normalises the amplitudes, then runs EM: each frame takes the labelling (h or T h) that correlates better with the leave-one-out merge of all other frames. Each decision gets a margin and a bootstrap stability. Unstable frames are left out of the merge.
-6. **Physics-aware Merging.** Applies the Lorentz factor for precession, g·√(1 − (g/2R₀)²), and removes reflections cut by the precession cone. Frames near zone axes (dynamical) are down-weighted. Scaling is Huber-robust.
-7. **Acquisition feedback.** The data are turned into advice for the microscope operator, each item with a significance check:
-   - the corrected camera constant;
-   - the ellipticity of the pattern (projector astigmatism);
-   - the beam movement between frames (descan);
-   - frames near zone axes;
-   - preferred orientation (Bingham test);
-   - a precession-angle scan;
-   - the number of frames needed.
+1. **Quality Gate**: spot finding on the counting detector, beam centre from Friedel pairs, empty or saturated frames dropped.
+2. **Pseudo-Symmetry Detector**: integer matrices with MᵀG\*M ≈ G\*. The exact ones give the lattice holohedry 2/m; the near one gives T (metric distortion 0.0026). T is derived from the cell, not hard-coded.
+3. **Geometric Indexing**: TRIAD candidates from spot pairs, least-squares refinement with a 1° precession excitation model, and a chance-corrected score against random orientations.
+4. **Signal Enhancement**: Poisson maximum-likelihood profile fitting at every predicted reflection, with an unbiased spot width and a self-calibrated camera scale.
+5. **Ambiguity Resolution**: Wilson-normalised amplitudes; EM in which each frame takes the labelling that correlates better with the leave-one-out merge of all other frames. Every decision carries a margin and a bootstrap stability; unstable frames are left out.
+6. **Physics-aware Merging**: Lorentz factor for precession, reflections cut by the precession cone removed, zone-axis (dynamical) frames down-weighted, Huber-robust scaling.
+7. **Acquisition feedback**: the data turned into advice for the microscope operator, each item with a significance check.
+8. **Validity Layer and Claude agent**: CC½ per shell, completeness, a theta-series check of the reflection list, glide-absence check of the global labelling, per-frame flags. An optional Claude agent reads the report through tools, re-runs weak frames and writes a review.
 
-   Injected errors in simulated frames are recovered: ellipticity 1.20 % at 30° → 1.08 ± 0.05 % at 30.0°, camera constant +1.0 % → +0.88 ± 0.02 %.
-8. **Validity Layer and Claude agent.**
-   - The Validity Layer reports CC½ per resolution shell, completeness, a theta-series check of the reflection list, and per-frame flags.
-   - A Claude agent (claude-opus-5-5) reads the report through tools, re-runs weak frames with other parameters, leaves out unreliable ones with a reason, and writes a review.
+## Results on the 664 real frames
 
-## Results
+- 589 frames pass the Quality Gate; **573 index** (median rms 0.98 px). All 573 get an A/B decision (median bootstrap stability 0.97); 29 unstable ones are left out with the reason.
+- **544 frames merge to 2457 unique reflections**: 129 027 observations, multiplicity 52, **completeness 100 % to 0.73 Å**, theta check exact to 8 × 10⁻¹¹.
+- CC½ 0.68 overall; 0.73 to 1.5 Å, 0.45 at 1.5–1.2 Å, near 0.1 beyond 1.2 Å, where the 1° precession data are weak.
 
-**Simulated serial ED with a known answer.** Random orientations, counting noise, the real detector geometry, corr(I(h), I(T h)) ≈ 0.35 and 50–80 % per-reflection dynamical noise:
+**Physical check: the space-group absences come out right, although the per-frame decisions never see the space group.**
+- 0k0 with odd k (2₁ axis): mean I 10, against 443 for even k ((0 2 0) = 941, (0 4 0) = 813).
+- h0l with h even, l odd (c glide): mean I **19**, against **276** for their T images. T swaps these two classes, so random A/B decisions would make them equal. They differ 15×, and the absent class is as weak as h0l reflections absent under either labelling (22): no leakage from mislabelled frames is detectable.
 
-| Frames | Spots per frame | A/B correct |
-|---|---|---|
-| 60 | 36 | 98.3 % |
-| 150 | 25 | 98.7 % |
-| 40 | 18 | 97.5 % (1 frame left out as unstable) |
+**The global labelling.** Flipping every frame at once keeps the intensities consistent, so only geometry or symmetry can say which axis is a. The measured pattern ellipticity (0.59 %) is twice the 0.30 % a/c difference, and the geometric χ² picked the wrong setting. The c-glide absences decide it (61 of 94 h0l pairs, Wilcoxon z = 4.3). This one global bit is the only use of a space-group rule.
 
-**Sample frames.** On the 5 sample frames:
-- 4 frames index with 0.7–1.05 px rms, 81 % of spots indexed, chance-corrected score 0.81; the empty frame is dropped.
-- The (0 1 0) reflection merges to ≈ 0, as expected from the 2₁ axis, although the method never saw the space group.
+**Simulated data with a known answer** (random orientations, counting noise, real detector geometry, corr(I(h), I(T h)) ≈ 0.35, 50–80 % dynamical noise): 97–99 % of frames labelled correctly; with the absences, the glide check also recovers the global labelling.
 
-**[full data]** Frames indexed: … / 664 · flipped to T h: … · left out: … · unique reflections: … · CC½: … · completeness: …
+## Feedback to the microscope (664 frames)
 
-**Instrument feedback from the 5 sample frames:**
-- The pattern moves up to 66 px between frames: the descan does not fully compensate the beam shift.
-- With the same orientations, a 1.5° precession would sweep 2.3× the reflections per frame and raise the reflections two frames share from 49 to 114. Those shared reflections are what the A/B decision feeds on.
+- **3.0× more usable reflections** (40 vs 13 per frame with I/σ > 3) from the same electrons; weak reflections reach summation-integration precision with **about 44 % of the dose** (2.3×), less damage to a beam-sensitive organic crystal.
+- **Ellipticity 0.59 ± 0.08 % at 108°** (significant): projector astigmatism to correct. Camera constant +0.06 ± 0.09 % (correct).
+- The direct beam moves up to 97 px between frames: the descan does not fully compensate the beam shift.
+- **Strong preferred orientation** (Bingham p = 8 × 10⁻¹⁸): the crystals lie flat; tilting the stage would fill the missing wedge.
+- A 1.5° precession would sweep 2.4× the reflections per frame (271 → 639), double the reflections two frames share (18 → 41), and reach 0.49 Å instead of 0.73 Å.
 
 ## Physical significance
 
-- The decision uses the physics of the measurement: counting statistics, precession geometry and the Lorentz factor, and resolution-dependent (Wilson) normalisation.
-- It also states its uncertainty: every frame carries a margin, a stability and flags. The report shows the user which frames to trust and which acquisition settings to change, such as avoiding zone axes.
+The decision uses the physics of the measurement: counting statistics, precession geometry, the Lorentz factor and resolution-dependent normalisation. Every number carries its uncertainty, every frame its margin, stability and flags, and the symmetry absences confirm the result independently.
 
 ## Limitations and next steps
 
-- Elliptical distortion and dynamical corrections are not modelled; affected frames are flagged and down-weighted.
-- The global choice between labelling all frames h or all T h rests on a small geometric signal. It is equivalent to choosing the a and c axes.
-- Next: run on all 664 frames, compare with an independent structure solution, and add a dynamical-refinement check.
+- Elliptical distortion is measured but not yet corrected in indexing; dynamical scattering is down-weighted, not modelled.
+- Weak high-resolution data at 1° precession; a larger precession angle is the first fix.
+- Next: correct the ellipticity in indexing, compare with an independent structure solution, and add a dynamical-refinement check.

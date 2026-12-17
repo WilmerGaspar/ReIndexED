@@ -15,6 +15,21 @@ def _f(x, fmt="{:.3f}"):
         return "–"
 
 
+def _setting_lines(st: dict, amb: dict) -> list[str]:
+    if not st or st.get("z") is None:
+        return []
+    rule = {"c": "h0l with odd l", "a": "h0l with odd h", "n": "h0l with odd h + l"}.get(st.get("glide"), "h0l")
+    line = (f"- global a/c setting from the {st.get('glide')}-glide absences: in {st.get('n_absent_weaker')} "
+            f"of {st.get('n_pairs')} reflection pairs related by P, the member that must be absent "
+            f"({rule}) is the weaker one (mean I {_f(st.get('mean_i_absent'), '{:.1f}')} vs "
+            f"{_f(st.get('mean_i_partner'), '{:.1f}')}; signed-rank z = {_f(st.get('z'), '{:.1f}')})")
+    if st.get("flipped_all"):
+        line += (f". Every frame was relabelled (z before {_f(st.get('z_before'), '{:.1f}')}), "
+                 f"overruling the geometric choice above, which rests on the 0.3 % a/c length "
+                 f"difference that the measured pattern ellipticity can mask")
+    return [line]
+
+
 def markdown(summ: dict, rows: list[dict]) -> str:
     fr, ix, amb, mg = summ["frames"], summ["indexing"], summ["ambiguity"], summ.get("merging", {})
     cell = summ["cell"]
@@ -43,7 +58,9 @@ def markdown(summ: dict, rows: list[dict]) -> str:
           f"- median margin z(chosen) − z(other): {_f(amb.get('median_margin'), '{:.2f}')}",
           f"- median bootstrap stability: {_f(amb.get('median_stability'), '{:.2f}')}",
           f"- global labelling from geometry: Δχ² = {_f(amb.get('geometry_delta_chi2'), '{:.1f}')} "
-          f"({'flipped' if amb.get('global_flip') else 'kept'})", ""]
+          f"({'flipped' if amb.get('global_flip') else 'kept'})"
+          + (f"; overruled by the {amb['relabelled_by']} (see Merged data)" if amb.get("relabelled_by") else ""),
+          ""]
     if amb.get("note"):
         L += [f"> {amb['note']}", ""]
     if mg and "cc_half" in mg:
@@ -58,6 +75,7 @@ def markdown(summ: dict, rows: list[dict]) -> str:
               f"completeness {_f(pct, '{:.1f}')} % to {_f(1 / gmax if gmax else None, '{:.2f}')} Å, "
               f"I/σ per merged reflection: median {_f(mg.get('median_i_over_sigma'), '{:.1f}')}, "
               f"mean {_f(mg.get('mean_i_over_sigma'), '{:.1f}')}",
+              *_setting_lines(mg.get("setting") or {}, amb),
               f"- theta check of the reflection list: relative deficit "
               f"{_f((mg.get('theta_check') or {}).get('relative_deficit'), '{:.1e}')}",
               "", "| d (Å) | CC½ |", "|---|---|"]
@@ -69,7 +87,12 @@ def markdown(summ: dict, rows: list[dict]) -> str:
         L += ["## Merged data", "", f"> {mg['note']}", ""]
     if summ.get("remerged_from_csv"):
         L += ["> Scaling and merging were repeated from `frames.csv` and `unmerged.csv` "
-              "(`reindexed remerge`), keeping the run's A/B decisions and exclusions.", ""]
+              "(`reindexed remerge`), keeping the run's A/B decisions and exclusions. The acquisition "
+              "feedback below is kept from the original run"
+              + ("; its crystal directions [uvw] were computed in each frame's geometric labelling, "
+                 "before the A/B decisions, so the named preferred axis is approximate (the Bingham "
+                 "test is unaffected: mixing labellings can only weaken a preferred orientation)."
+                 if (mg.get("setting") or {}).get("flipped_all") or amb.get("n_flipped") else "."), ""]
     L += feedback_markdown(summ.get("acquisition_feedback") or {})
     flagged = [r for r in rows if r.get("flags") or r.get("excluded")]
     L += ["## Flagged frames", ""]

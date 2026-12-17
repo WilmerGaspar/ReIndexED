@@ -175,12 +175,22 @@ def _nearest_zone(u, cell, nmax: int = 3):
     return "[" + " ".join(str(int(v)) for v in U[i]) + "]", float(np.degrees(np.arccos(min(cos[i], 1))))
 
 
-def orientations(indexings, cell, dyn_angle: float = 2.0, cone_deg: float = 30.0) -> dict:
-    """Zone-axis frames and preferred orientation of the beam in the crystal frame."""
+def orientations(indexings, cell, dyn_angle: float = 2.0, cone_deg: float = 30.0,
+                 flips=None, op=None) -> dict:
+    """Zone-axis frames and preferred orientation of the beam in the crystal frame.
+
+    flips/op: the A/B decision per frame. A frame relabelled h -> P h has its beam direction
+    [uvw] mapped to P^-T [uvw], so every frame is expressed in the same, merged labelling.
+    """
     if len(indexings) < 3:
         return {}
     za = np.array([ix.zone_angle_deg for ix in indexings])
     b = np.array([ix.R.T @ np.array([0.0, 0.0, 1.0]) for ix in indexings])   # beam, crystal frame
+    if flips is not None and op is not None and any(flips):
+        A = cell.direct                                   # cartesian = A @ [uvw]
+        M = A @ np.linalg.inv(np.asarray(op, float)).T @ np.linalg.inv(A)
+        b = np.array([M @ v if f else v for v, f in zip(b, flips)])
+        b /= np.linalg.norm(b, axis=1, keepdims=True)
     T = b.T @ b / len(b)                     # axial orientation tensor (sign-free)
     w, V = np.linalg.eigh(T)
     u = V[:, -1]
@@ -298,7 +308,9 @@ def completeness_curve(merge_input, n_possible: int, n_orders: int = 5, seed: in
 def analyse(s) -> dict:
     """All feedback for a finished pipeline Session."""
     res = list(s.results.values())
-    ixs = [r.indexing for r in sorted(res, key=lambda r: r.frame) if r.indexing is not None and r.indexing.ok]
+    rs = [r for r in sorted(res, key=lambda r: r.frame) if r.indexing is not None and r.indexing.ok]
+    ixs = [r.indexing for r in rs]
+    flips = [bool(s.decisions[r.frame].flip) if r.frame in s.decisions else False for r in rs]
     tables = [r.table for r in res if r.table is not None]
     q = [r.quality for r in res]
     reasons = [x.reason for x in q]
@@ -311,7 +323,7 @@ def analyse(s) -> dict:
         "calibration": {},
         "beam_centre": beam_centre(ixs),
         "ellipticity": ellipticity(ixs, s.cell, s.exp),
-        "orientations": orientations(ixs, s.cell, s.params.dyn_angle_deg),
+        "orientations": orientations(ixs, s.cell, s.params.dyn_angle_deg, flips=flips, op=s.op),
         "precession": precession_scan(ixs, s.cell, s.exp, s.merge_group),
         "completeness_curve": completeness_curve(
             s.merge_input, (s.stats.get("completeness") or {}).get("n_possible", 0)),

@@ -32,6 +32,7 @@ class Params:
     dyn_angle_deg: float = 2.0
     dyn_weight: float = 0.5
     min_stability: float = 0.6         # frames below are left out of the merge
+    glide: str = "c"                   # glide rule that fixes the global setting ("none": geometry only)
     jobs: int = 0                      # 0: all cores
 
 
@@ -174,9 +175,29 @@ def finalize(s: Session, log=print) -> None:
         s.merged, s.stats, s.merge_input = None, {"note": "nothing to merge"}, None
         _feedback(s, log)
         return
+    merged = merge.scale_and_merge(frames, keys, obs)
+    setting = {}
+    if p.glide != "none":
+        setting = validity.setting_check(merged.hkl, merged.I, merged.sigma, s.op, s.merge_group, p.glide)
+        if setting.get("flip_all"):
+            # every frame takes the other labelling: same data, conventional axes
+            for d in s.decisions.values():
+                d.flip = not d.flip
+            use = {f: not v for f, v in use.items()}
+            s.amb_info["n_flipped"] = int(sum(d.flip for d in s.decisions.values()))
+            s.amb_info["relabelled_by"] = f"{p.glide}-glide absences"
+            frames, keys, obs = merge.collect(tables, use, s.op, s.merge_group, s.exp, p.lorentz,
+                                              p.max_s_ratio, dyn, p.dyn_weight)
+            merged = merge.scale_and_merge(frames, keys, obs)
+            after = validity.setting_check(merged.hkl, merged.I, merged.sigma, s.op, s.merge_group, p.glide)
+            setting = {**after, "flipped_all": True, "z_before": setting["z"]}
+            log(f"global setting: {p.glide}-glide absences favour relabelling every frame "
+                f"(z = {setting['z_before']:.1f}); all frames relabelled")
     s.merge_input = (frames, keys, obs)
-    s.merged = merge.scale_and_merge(frames, keys, obs)
+    s.merged = merged
     s.stats = merge_stats(frames, keys, obs, s.merged, s.cell, s.merge_group)
+    if setting:
+        s.stats["setting"] = setting
     log(f"merged {s.stats['n_observations']} observations from {len(frames)} frames into "
         f"{s.stats['n_unique']} unique reflections, CC1/2 {s.stats['cc_half']['cc_half']:.3f}, "
         f"completeness {s.stats['completeness']['completeness'] * 100:.1f} %")
@@ -239,10 +260,28 @@ def remerge(report_dir, hkl_path, cell: Cell, exp: Experiment, params: Params, l
     if obs is None or not frames:
         raise RuntimeError(f"nothing to merge from {report_dir}")
     merged = merge.scale_and_merge(frames, keys, obs)
+    summ = json.loads((report_dir / "report.json").read_text(encoding="utf-8"))
+    setting = {}
+    if params.glide != "none":
+        setting = validity.setting_check(merged.hkl, merged.I, merged.sigma, s.op, s.merge_group, params.glide)
+        if setting.get("flip_all"):
+            use = {f: True for f in use}
+            frames, keys, obs = merge.collect(tables, use, s.op, s.merge_group, exp, params.lorentz,
+                                              params.max_s_ratio, dyn, params.dyn_weight)
+            merged = merge.scale_and_merge(frames, keys, obs)
+            after = validity.setting_check(merged.hkl, merged.I, merged.sigma, s.op, s.merge_group, params.glide)
+            setting = {**after, "flipped_all": True, "z_before": setting["z"]}
+            _relabel_csv(report_dir, rows, s.op)
+            amb = summ.setdefault("ambiguity", {})
+            amb["n_flipped"] = sum(1 for r in rows if r.get("ab_choice") == "P h")
+            amb["relabelled_by"] = f"{params.glide}-glide absences"
+            log(f"global setting: {params.glide}-glide absences favour relabelling every frame "
+                f"(z = {setting['z_before']:.1f}); all frames relabelled")
     stats = merge_stats(frames, keys, obs, merged, cell, s.merge_group)
+    if setting:
+        stats["setting"] = setting
     Path(hkl_path).parent.mkdir(parents=True, exist_ok=True)
     factor = merge.write_hklf4(hkl_path, merged)
-    summ = json.loads((report_dir / "report.json").read_text(encoding="utf-8"))
     summ["merging"] = _clean(stats)
     summ.setdefault("outputs", {})["hkl"] = str(hkl_path)
     summ["outputs"]["hkl_scale_factor"] = factor
@@ -254,6 +293,28 @@ def remerge(report_dir, hkl_path, cell: Cell, exp: Experiment, params: Params, l
         f"{stats['n_unique']} unique reflections, CC1/2 {stats['cc_half']['cc_half']:.3f}, "
         f"median I/sigma {stats['median_i_over_sigma']:.2f}")
     return stats
+
+
+def _relabel_csv(report_dir: Path, rows: list[dict], op) -> None:
+    """Apply P to every frame in frames.csv and unmerged.csv (after a global relabelling)."""
+    for r in rows:
+        if r.get("ab_choice"):
+            r["ab_choice"] = "h" if r["ab_choice"] == "P h" else "P h"
+    with open(report_dir / "frames.csv", "w", newline="", encoding="utf-8") as fh:
+        w = csv.DictWriter(fh, fieldnames=list(rows[0].keys()))
+        w.writeheader()
+        w.writerows(rows)
+    src, tmp = report_dir / "unmerged.csv", report_dir / "unmerged.csv.tmp"
+    op = np.asarray(op, dtype=int)
+    with open(src, newline="", encoding="utf-8") as fi, open(tmp, "w", newline="", encoding="utf-8") as fo:
+        rd = csv.reader(fi)
+        w = csv.writer(fo, lineterminator="\n")
+        w.writerow(next(rd))
+        for f, h, k, l, *rest in rd:
+            H = op @ np.array([int(h), int(k), int(l)])
+            rest[-1] = "0" if rest[-1] == "1" else "1"
+            w.writerow([f, *(str(int(v)) for v in H), *rest])
+    os.replace(tmp, src)
 
 
 def _feedback(s: Session, log=print) -> None:

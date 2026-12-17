@@ -34,7 +34,14 @@ def _run_args(p):
     p.add_argument("--no-lorentz", action="store_true", help="skip the Lorentz-precession correction")
     p.add_argument("--min-stability", type=float, default=0.6,
                    help="leave out frames whose A/B choice is less stable under bootstrap")
+    _glide(p)
     _common(p)
+
+
+def _glide(p):
+    p.add_argument("--glide", choices=["c", "a", "n", "none"], default="c",
+                   help="glide plane normal to b whose h0l absences fix the global a/c setting "
+                        "(c: P2_1/c, default for aspirin; none: geometry only)")
 
 
 def _setup(a):
@@ -42,7 +49,7 @@ def _setup(a):
     cell = Cell.from_list(a.cell)
     exp = Experiment(wavelength=a.wavelength, calibration=a.calibration, precession_deg=a.precession)
     params = Params(jobs=a.jobs, merge_symmetry=a.merge_symmetry, lorentz=not a.no_lorentz,
-                    min_stability=a.min_stability)
+                    min_stability=a.min_stability, glide=a.glide)
     return cell, exp, params
 
 
@@ -77,6 +84,7 @@ def main(argv=None):
     rm.add_argument("--no-lorentz", action="store_true")
     rm.add_argument("--min-stability", type=float, default=0.6)
     rm.add_argument("--jobs", type=int, default=0)
+    _glide(rm)
     _common(rm)
     a = p.parse_args(argv)
 

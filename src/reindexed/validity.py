@@ -132,3 +132,53 @@ def frame_flags(idx_summary: dict, decision, dyn_angle: float = 2.0,
                 and decision.spearman_chosen < decision.spearman_other:
             flags.append("rank-disagrees")
     return flags
+
+
+# ---------------------------------------------------------------- global setting
+GLIDES = {
+    "c": lambda H: H[:, 2] % 2 == 1,            # h0l: l = 2n  (P2_1/c)
+    "a": lambda H: H[:, 0] % 2 == 1,            # h0l: h = 2n  (P2_1/a)
+    "n": lambda H: (H[:, 0] + H[:, 2]) % 2 == 1,  # h0l: h + l = 2n (P2_1/n)
+}
+
+
+def setting_check(hkl, I, sigma, op, group, glide: str = "c", z_min: float = 3.0) -> dict:
+    """Which global labelling (h for every frame, or P h for every frame) obeys the glide absences.
+
+    Flipping every frame at once leaves the intensities just as consistent, so the A/B step
+    cannot choose; geometry can only through the small a/c length difference, which a
+    slightly elliptical pattern can mask. A glide plane normal to b makes one class of h0l
+    reflections absent (odd l for a c glide), and P maps each of them onto a partner that is
+    not absent. Within each such pair the absent member must be the weaker one: a Wilcoxon
+    signed-rank test on the paired differences, in units of their sigma, decides (z > 0:
+    labelling right, z < 0: every frame should flip). This is the only place a space-group
+    rule is used, and only for this one global bit.
+    """
+    H = np.atleast_2d(np.asarray(hkl, dtype=np.int64))
+    I, sigma = np.asarray(I, float), np.asarray(sigma, float)
+    op = np.asarray(op)
+    rule = GLIDES[glide]
+    zone = H[:, 1] == 0
+    first = zone & rule(H) & ~rule(H @ op.T)        # absent if the labelling is right
+    code = canonical(H, group)
+    where = {int(c): i for i, c in enumerate(code)}
+    d, ia, ib = [], [], []
+    for i in np.where(first)[0]:
+        j = where.get(int(canonical(H[i:i + 1] @ op.T, group)[0]))
+        if j is None or not (np.isfinite(I[i]) and np.isfinite(I[j])):
+            continue
+        d.append((I[j] - I[i]) / max(np.hypot(sigma[i], sigma[j]), 1e-12))
+        ia.append(i)
+        ib.append(j)
+    d = np.array(d)
+    out = {"glide": glide, "n_pairs": int(len(d))}
+    if len(d) < 6:
+        return {**out, "decided": False, "flip_all": False, "note": "too few h0l pairs"}
+    n = len(d)
+    ranks = np.empty(n)
+    ranks[np.argsort(np.abs(d), kind="stable")] = np.arange(1, n + 1)
+    w_plus = ranks[d > 0].sum()
+    z = float((w_plus - n * (n + 1) / 4) / np.sqrt(n * (n + 1) * (2 * n + 1) / 24))
+    return {**out, "n_absent_weaker": int((d > 0).sum()),
+            "mean_i_absent": float(np.mean(I[ia])), "mean_i_partner": float(np.mean(I[ib])),
+            "z": z, "decided": abs(z) >= z_min, "flip_all": z <= -z_min}
