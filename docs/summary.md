@@ -3,6 +3,7 @@
 **Team:** Wilmer Gaspar Espinoza, Adewunmi Olaniyi
 **Challenge:** 1.1, Resolving Indexing Ambiguity in Electron Diffraction Patterns (NanoMEGAS)
 **Code:** https://github.com/WilmerGaspar/ReIndexED (MIT)
+**Builds on:** ideas from Spectral Identifier (https://github.com/WilmerGaspar/spectral-identifier-v1, MIT), an earlier open-source project by Wilmer Gaspar Espinoza, Adewunmi Olaniyi, Pushpender Kumar and Eugenio Bustamante: the chance-corrected reliability score, correlation (centred cosine) scoring of intensities, and the Ramanujan theta completeness check, re-implemented here for electron diffraction.
 
 > Draft for the 1–2 page summary. Paste it into Google Docs. Replace the lines marked **[full data]** with the numbers from `report/report.md` after the run on the 664 frames.
 

@@ -221,6 +221,8 @@ data/            local data only, not committed (see data/README.md)
 Ideas adapted from [spectral-identifier-v1](https://github.com/WilmerGaspar/spectral-identifier-v1) (MIT License, © 2026 Wilmer Gaspar Espinoza Castillo, Adewunmi Olaniyi, Pushpender Kumar, Eugenio Bustamante):
 - the chance-corrected reliability score;
 - cosine comparison of intensity profiles;
-- the Ramanujan theta completeness check.
+- the Ramanujan theta completeness check, extended here to monoclinic cells.
+
+These ideas are re-implemented for electron diffraction in `index.py`, `ambiguity.py` and `validity.py`; no code was copied.
 
 MIT License.
