@@ -176,21 +176,84 @@ def finalize(s: Session, log=print) -> None:
         return
     s.merge_input = (frames, keys, obs)
     s.merged = merge.scale_and_merge(frames, keys, obs)
-    gmax = float(np.nanmax(s.merged.g)) if s.merged.g.size else 1.0
-    s.stats = {
-        "cc_half": validity.cc_half(frames, keys, obs, s.merged.scales),
-        "completeness": validity.completeness(s.merged.hkl, s.merged.g, s.cell, s.merge_group, gmax),
-        "theta_check": validity.theta_check(s.cell, gmax),
-        "n_observations": int(len(obs.I)),
-        "n_unique": int(len(s.merged.I)),
-        "mean_multiplicity": float(np.mean(s.merged.multiplicity)),
-        "mean_i_over_sigma": float(np.nanmean(s.merged.I / s.merged.sigma)),
-        "frames_merged": len(frames),
-    }
+    s.stats = merge_stats(frames, keys, obs, s.merged, s.cell, s.merge_group)
     log(f"merged {s.stats['n_observations']} observations from {len(frames)} frames into "
         f"{s.stats['n_unique']} unique reflections, CC1/2 {s.stats['cc_half']['cc_half']:.3f}, "
         f"completeness {s.stats['completeness']['completeness'] * 100:.1f} %")
     _feedback(s, log)
+
+
+def merge_stats(frames, keys, obs, merged: merge.Merged, cell: Cell, group) -> dict:
+    gmax = float(np.nanmax(merged.g)) if merged.g.size else 1.0
+    isig = merged.I / merged.sigma
+    return {
+        "cc_half": validity.cc_half(frames, keys, obs, merged.scales),
+        "completeness": validity.completeness(merged.hkl, merged.g, cell, group, gmax),
+        "theta_check": validity.theta_check(cell, gmax),
+        "n_observations": int(len(obs.I)),
+        "n_unique": int(len(merged.I)),
+        "mean_multiplicity": float(np.mean(merged.multiplicity)),
+        "mean_i_over_sigma": float(np.nanmean(isig)),
+        "median_i_over_sigma": float(np.nanmedian(isig)),
+        "frames_merged": len(frames),
+    }
+
+
+def remerge(report_dir, hkl_path, cell: Cell, exp: Experiment, params: Params, log=print) -> dict:
+    """Scale and merge again from a finished run's frames.csv and unmerged.csv; no frames needed.
+
+    The run's A/B decisions and exclusions are kept as recorded (unmerged.csv already holds
+    each frame's hkl in the chosen indexing), so only scaling, merging and the merged-data
+    statistics are repeated. Values come from the CSV files, rounded to 3 decimals, so the
+    numbers can differ from the original run in the last digits. Rewrites the HKL file,
+    report.json and report.md; the figures are left as they are.
+    """
+    from types import SimpleNamespace
+    report_dir = Path(report_dir)
+    with open(report_dir / "frames.csv", newline="", encoding="utf-8") as fh:
+        rows = list(csv.DictReader(fh))
+
+    def num(v):
+        try:
+            return float(v)
+        except (TypeError, ValueError):
+            return float("nan")
+
+    use = {r["frame"]: False for r in rows if r.get("ab_choice") and not r.get("excluded")}
+    dyn = {r["frame"]: num(r.get("zone_angle_deg")) < params.dyn_angle_deg for r in rows}
+    cols = {}
+    with open(report_dir / "unmerged.csv", newline="", encoding="utf-8") as fh:
+        for r in csv.DictReader(fh):
+            if r["frame"] in use:
+                cols.setdefault(r["frame"], []).append(r)
+    tables = []
+    for f, rs in sorted(cols.items()):
+        tables.append(SimpleNamespace(
+            frame=f,
+            hkl=np.array([[int(r["h"]), int(r["k"]), int(r["l"])] for r in rs], dtype=int),
+            I=np.array([num(r["I"]) for r in rs]), sigma=np.array([num(r["sigma"]) for r in rs]),
+            g=np.array([num(r["g"]) for r in rs]), s_ratio=np.array([num(r["s_ratio"]) for r in rs])))
+    s = new_session(cell, exp, params)
+    frames, keys, obs = merge.collect(tables, use, s.op, s.merge_group, exp, params.lorentz,
+                                      params.max_s_ratio, dyn, params.dyn_weight)
+    if obs is None or not frames:
+        raise RuntimeError(f"nothing to merge from {report_dir}")
+    merged = merge.scale_and_merge(frames, keys, obs)
+    stats = merge_stats(frames, keys, obs, merged, cell, s.merge_group)
+    Path(hkl_path).parent.mkdir(parents=True, exist_ok=True)
+    factor = merge.write_hklf4(hkl_path, merged)
+    summ = json.loads((report_dir / "report.json").read_text(encoding="utf-8"))
+    summ["merging"] = _clean(stats)
+    summ.setdefault("outputs", {})["hkl"] = str(hkl_path)
+    summ["outputs"]["hkl_scale_factor"] = factor
+    summ["remerged_from_csv"] = True
+    (report_dir / "report.json").write_text(json.dumps(summ, indent=2), encoding="utf-8")
+    from .report import markdown
+    (report_dir / "report.md").write_text(markdown(summ, rows), encoding="utf-8")
+    log(f"re-merged {stats['n_observations']} observations from {len(frames)} frames into "
+        f"{stats['n_unique']} unique reflections, CC1/2 {stats['cc_half']['cc_half']:.3f}, "
+        f"median I/sigma {stats['median_i_over_sigma']:.2f}")
+    return stats
 
 
 def _feedback(s: Session, log=print) -> None:

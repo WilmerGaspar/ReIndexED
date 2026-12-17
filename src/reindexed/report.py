@@ -56,7 +56,8 @@ def markdown(summ: dict, rows: list[dict]) -> str:
               f"{_f(mg.get('mean_multiplicity'), '{:.2f}')}",
               f"- CC½ {_f(cc.get('cc_half'))} ± {_f(cc.get('cc_half_sd'))}, "
               f"completeness {_f(pct, '{:.1f}')} % to {_f(1 / gmax if gmax else None, '{:.2f}')} Å, "
-              f"mean I/σ {_f(mg.get('mean_i_over_sigma'), '{:.1f}')}",
+              f"I/σ per merged reflection: median {_f(mg.get('median_i_over_sigma'), '{:.1f}')}, "
+              f"mean {_f(mg.get('mean_i_over_sigma'), '{:.1f}')}",
               f"- theta check of the reflection list: relative deficit "
               f"{_f((mg.get('theta_check') or {}).get('relative_deficit'), '{:.1e}')}",
               "", "| d (Å) | CC½ |", "|---|---|"]
@@ -66,6 +67,9 @@ def markdown(summ: dict, rows: list[dict]) -> str:
         L.append("")
     elif mg.get("note"):
         L += ["## Merged data", "", f"> {mg['note']}", ""]
+    if summ.get("remerged_from_csv"):
+        L += ["> Scaling and merging were repeated from `frames.csv` and `unmerged.csv` "
+              "(`reindexed remerge`), keeping the run's A/B decisions and exclusions.", ""]
     L += feedback_markdown(summ.get("acquisition_feedback") or {})
     flagged = [r for r in rows if r.get("flags") or r.get("excluded")]
     L += ["## Flagged frames", ""]

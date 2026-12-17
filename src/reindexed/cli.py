@@ -4,6 +4,7 @@
     reindexed pseudosym --cell 11.429 6.597 11.395 95.750
     reindexed agent data/frames --report report/      (needs: pip install -e ".[agent]")
     reindexed demo --frames 60 --out demo/            (simulated data with a known answer)
+    reindexed remerge report/ -o aspirin.hkl           (scale and merge again from the CSV files)
 """
 
 from __future__ import annotations
@@ -69,7 +70,28 @@ def main(argv=None):
     dm.add_argument("--pair-corr", type=float, default=0.12, help="mixing of I(h) and I(P h)")
     dm.add_argument("--seed", type=int, default=7)
     dm.add_argument("--jobs", type=int, default=0)
+    rm = sub.add_parser("remerge", help="scale and merge again from a run's frames.csv and unmerged.csv")
+    rm.add_argument("report", help="report folder of a finished run")
+    rm.add_argument("-o", "--output", default=None, help="SHELX HKLF 4 output (default: <report>/aspirin.hkl)")
+    rm.add_argument("--merge-symmetry", choices=["metric", "friedel"], default="metric")
+    rm.add_argument("--no-lorentz", action="store_true")
+    rm.add_argument("--min-stability", type=float, default=0.6)
+    rm.add_argument("--jobs", type=int, default=0)
+    _common(rm)
     a = p.parse_args(argv)
+
+    if a.cmd == "remerge":
+        from pathlib import Path
+        from . import pipeline
+        cell, exp, params = _setup(a)
+        out = a.output or str(Path(a.report) / "aspirin.hkl")
+        try:
+            pipeline.remerge(a.report, out, cell, exp, params)
+        except (FileNotFoundError, RuntimeError) as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 2
+        print(f"wrote {out} and {a.report}/report.md")
+        return 0
 
     if a.cmd == "demo":
         from pathlib import Path

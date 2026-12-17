@@ -28,20 +28,22 @@ Cell a = 11.429, b = 6.597, c = 11.395 Å, β = 95.75° (only the metric is used
 
 ## Merged data
 
-- 128966 observations from 544 frames → 2457 unique reflections, mean multiplicity 52.49
-- CC½ 0.685 ± 0.171, completeness 100.0 % to 0.73 Å, mean I/σ 0.0
+- 129027 observations from 544 frames → 2457 unique reflections, mean multiplicity 52.51
+- CC½ 0.682 ± 0.172, completeness 100.0 % to 0.73 Å, I/σ per merged reflection: median 1.0, mean 2.0
 - theta check of the reflection list: relative deficit 8.3e-11
 
 | d (Å) | CC½ |
 |---|---|
-| 11.35 – 1.51 | 0.730 |
-| 1.51 – 1.18 | 0.457 |
+| 11.36 – 1.51 | 0.728 |
+| 1.51 – 1.18 | 0.451 |
 | 1.18 – 1.03 | 0.098 |
-| 1.03 – 0.93 | 0.115 |
+| 1.03 – 0.93 | 0.116 |
 | 0.93 – 0.86 | 0.055 |
-| 0.86 – 0.81 | -0.007 |
-| 0.81 – 0.77 | 0.078 |
+| 0.86 – 0.81 | -0.008 |
+| 0.81 – 0.77 | 0.081 |
 | 0.77 – 0.73 | 0.062 |
+
+> Scaling and merging were repeated from `frames.csv` and `unmerged.csv` (`reindexed remerge`), keeping the run's A/B decisions and exclusions.
 
 ## Acquisition feedback for the microscope
 

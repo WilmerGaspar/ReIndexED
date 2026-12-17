@@ -107,8 +107,11 @@ def scale_and_merge(frames, keys, obs: Observations, n_iter: int = 15, huber: fl
     J = np.bincount(obs.key, weights=w * Ic, minlength=nk) / np.maximum(W, 1e-12)
     n = np.bincount(obs.key, minlength=nk)
     s_int = 1 / np.sqrt(np.maximum(W, 1e-12))
-    dev = np.bincount(obs.key, weights=(Ic - J[obs.key]) ** 2, minlength=nk)
-    s_ext = np.sqrt(dev / np.maximum(n - 1, 1) / np.maximum(n, 1))
+    # External error from the scatter about the weighted mean, with the same weights as the
+    # mean. Unweighted scatter would let a nearly blank frame (scale close to 0, so I/scale is
+    # huge but its weight is tiny) set sigma for every reflection it touches.
+    dev = np.bincount(obs.key, weights=w * (Ic - J[obs.key]) ** 2, minlength=nk)
+    s_ext = np.sqrt(dev / np.maximum(W, 1e-12) / np.maximum(n - 1, 1))
     sig = np.where(n > 1, np.maximum(s_int, s_ext), s_int)
     g = np.bincount(obs.key, weights=obs.g, minlength=nk) / np.maximum(n, 1)
     return Merged(decode(keys), J, sig, n, g, {f: float(s) for f, s in zip(frames, sf)})

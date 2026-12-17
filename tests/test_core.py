@@ -144,3 +144,55 @@ def test_markdown_survives_missing_numbers():
                 "frames_merged": 1}}
     text = markdown(summ, [])
     assert "CC½ –" in text
+
+
+def test_blank_frame_does_not_inflate_sigma():
+    # 20 frames agree on 50 reflections; one nearly blank frame gets a scale close to 0,
+    # so its I/scale is huge. Its weight is tiny, and so must be its effect on sigma.
+    rng = np.random.default_rng(3)
+    nk, good = 50, 20
+    J0 = rng.gamma(2.0, 50.0, nk)
+    fr, key, I, sg = [], [], [], []
+    for f in range(good + 1):
+        for k in range(nk):
+            s = 5.0
+            val = rng.normal(J0[k], s) if f < good else rng.normal(0.0, s) + 0.5
+            fr.append(f); key.append(k); I.append(val); sg.append(s)
+    obs = merge.Observations(np.array(fr), np.array(key), np.array(I), np.array(sg),
+                             np.linspace(0.2, 1.2, len(I)), np.ones(len(I)))
+    keys = pseudosym.encode(np.stack([np.arange(nk), np.zeros(nk), np.ones(nk)], 1))
+    m = merge.scale_and_merge([f"f{i}" for i in range(good + 1)], keys, obs)
+    assert m.scales[f"f{good}"] < 0.05
+    expected = 5.0 / np.sqrt(good)
+    assert np.median(m.sigma) < 3 * expected
+    assert np.median(m.I / m.sigma) > 10
+
+
+def test_remerge_from_csv(tmp_path):
+    from reindexed import pipeline
+    rng = np.random.default_rng(5)
+    H = np.array([[h, k, l] for h in range(-3, 4) for k in range(0, 3) for l in range(-3, 4)
+                  if (h, k, l) != (0, 0, 0)])
+    J0 = rng.gamma(2.0, 50.0, len(H))
+    frames = [f"f{i}" for i in range(12)]
+    with open(tmp_path / "frames.csv", "w", encoding="utf-8") as fh:
+        fh.write("frame,ab_choice,excluded,flags,zone_angle_deg\n")
+        for i, f in enumerate(frames):
+            fh.write(f"{f},h,{'unstable A/B decision' if i == 11 else ''},,10.0\n")
+    with open(tmp_path / "unmerged.csv", "w", encoding="utf-8") as fh:
+        fh.write("frame,h,k,l,I,sigma,g,s_ratio,observed,reindexed\n")
+        for f in frames:
+            for h, j in zip(H, J0):
+                fh.write(f"{f},{h[0]},{h[1]},{h[2]},{rng.normal(j, 5):.3f},5.000,0.5000,0.100,1,0\n")
+    summ = {"frames": {"total": 12, "kept_by_quality_gate": 12, "indexed": 12, "with_ab_decision": 12,
+                       "excluded_from_merge": 1},
+            "indexing": {"median_rms_px": 1.0, "median_indexed_fraction": 0.5, "median_chance_corrected": 0.5},
+            "ambiguity": {}, "cell": {"a": 1, "b": 1, "c": 1, "beta": 90},
+            "merge_symmetry": "metric", "lorentz_correction": True, "pseudo_symmetry": [],
+            "calibration": {}}
+    (tmp_path / "report.json").write_text(__import__("json").dumps(summ), encoding="utf-8")
+    st = pipeline.remerge(tmp_path, tmp_path / "x.hkl", CELL, EXP, pipeline.Params(), log=lambda *_: None)
+    assert st["frames_merged"] == 11
+    assert st["median_i_over_sigma"] > 5
+    assert (tmp_path / "x.hkl").read_text().strip().endswith("0.00    0.00")
+    assert "remerge" in (tmp_path / "report.md").read_text(encoding="utf-8")
