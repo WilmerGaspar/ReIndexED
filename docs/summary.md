@@ -34,7 +34,7 @@ One command (`reindexed run frames/`) turns raw frames into a SHELX HKLF 4 file 
 
 **The global labelling.** Flipping every frame at once keeps the intensities consistent, so only geometry or symmetry can say which axis is a. The measured pattern ellipticity (0.59 %) is twice the 0.30 % a/c difference, and the geometric χ² picked the wrong setting. The c-glide absences decide it (61 of 94 h0l pairs, Wilcoxon z = 4.3). This one global bit is the only use of a space-group rule.
 
-**Simulated data with a known answer** (random orientations, counting noise, real detector geometry, corr(I(h), I(T h)) ≈ 0.35, 50–80 % dynamical noise): 97–99 % of frames labelled correctly; with the absences, the glide check also recovers the global labelling.
+**Simulated data with a known answer** (random orientations, counting noise, real detector geometry, corr(I(h), I(T h)) ≈ 0.35, 50–80 % dynamical noise, P2₁/c absences): 93–99 % of frames labelled correctly across data sets, and the glide check recovers the global labelling in every run (z = 7.5–8.4); without absences it rightly stays undecided.
 
 ## Feedback to the microscope (664 frames)
 

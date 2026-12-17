@@ -125,20 +125,22 @@ The merge was repeated from the run's CSV files with `reindexed remerge results`
 
 ### Simulated serial ED with a known answer
 
-Each frame is a random orientation of the aspirin cell, rendered with a Poisson-noise counting detector, the chip gap, a direct beam, a radial background and the 1° precession excitation band. The intensities come from a random, 2/m-symmetric structure with a resolution falloff. corr(I(h), I(T h)) is set to about 0.35, as in the X-ray data, and extra log-normal "dynamical" noise is added per reflection.
+Each frame is a random orientation of the aspirin cell, rendered with a Poisson-noise counting detector, the chip gap, a direct beam, a radial background and the 1° precession excitation band. The intensities come from a random, 2/m-symmetric structure with a resolution falloff and the P2₁/c absences (h0l with odd l, 0k0 with odd k). corr(I(h), I(T h)) is set to about 0.35, as in the X-ray data, and extra log-normal "dynamical" noise is added per reflection.
 
 The A/B accuracy below is judged against the true hkl of every reflection.
 
-| Frames | Spots per frame (median) | Dynamical noise | Indexed | A/B correct | CC½ | Completeness |
-|---|---|---|---|---|---|---|
-| 60 | 36 | 50 % | 60 / 60 | **98.3 %** | 0.16 | 99 % |
-| 150 | 25 | 70 % | 150 / 150 | **98.7 %** | 0.62 | 100 % |
-| 40 | 18 | 80 % | 40 / 40 | **97.5 %** (1 frame left out as unstable) | 0.35 | 94 % |
+| Frames | Spots per frame (median) | Dynamical noise | Indexed | A/B correct | Glide check of the global labelling |
+|---|---|---|---|---|---|
+| 60 | 36 | 50 % | 60 / 60 | **96.7 %** with absences, 98.3 % without | right, z = 8.4 |
+| 150 | 25 | 70 % | 150 / 150 | **94.7 % and 95.3 %** (two random data sets) with absences; 98.7 % and 92.7 % without | right, z = 7.5 and 7.8; undecided without absences (z = −1.2), as it should be |
+| 40 | 18 | 80 % | 40 / 40 | **97.5 %** without absences (1 frame left out as unstable) | – |
+
+Across these runs 93–99 % of frames get the right labelling; the spread comes from the random data set, not the absences (the same seed with and without them moves the result both ways). The simulated CC½ is a noisy statistic here (0.19–0.62 between data sets), because a few strong reflections dominate it.
 
 Position rms is 0.23–0.26 px and the camera scale is recovered to 0.1 %. To reproduce:
 
 ```bash
-reindexed demo --frames 150 --counts 400 --noise 0.7 --out demo
+reindexed demo --frames 150 --counts 400 --noise 0.7 --seed 7 --out demo
 ```
 
 The ambiguity layer alone was also tested on 300 synthetic frames with 40 reflections each. It reached 100 % consistency with independent intensities and 98.7 % when I(h) and I(T h) correlate at 0.8 with 50 % noise. In the unit tests, decisions marked stable (bootstrap ≥ 0.8) are right at least 97 % of the time.
